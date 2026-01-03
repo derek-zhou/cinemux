@@ -1,0 +1,127 @@
+defmodule Multiplex.Seat do
+  @moduledoc """
+  I provide functions to manage a seat of a theater
+  """
+
+  alias Multiplex.Html
+
+  @kept_histories 10
+
+  defstruct [
+    # the pid of the polling process
+    from: nil,
+    # a copy of the user session
+    session: nil,
+    # the locale of this seat
+    locale: nil,
+    # flashes are seat local storage managed by the callback module, should be a struct
+    flashes: nil,
+    # the version of the seat state, as a integer
+    version: 0,
+    # the version the user have, as a 2 tuple of (theater state version, seat state version}
+    user_version: {0, 0},
+    # histories, each is a tuple of {version, data} head is the latest with full data
+    # previous ones are diffs
+    history: []
+  ]
+
+  def update(%__MODULE__{from: nil} = seat, version, from, session, locale) do
+    %{seat | from: from, user_version: version, session: session, locale: locale}
+  end
+
+  def update(%__MODULE__{from: old} = seat, version, from, session, locale) do
+    GenServer.reply(old, {:error, :conflict})
+    %{seat | from: from, user_version: version, session: session, locale: locale}
+  end
+
+  def init(flashes), do: %__MODULE__{flashes: flashes}
+
+  def exit(%__MODULE__{from: from} = seat, from), do: %{seat | from: nil}
+  def exit(seat, _from), do: seat
+
+  def terminate(nil), do: :ok
+  def terminate(%__MODULE__{from: nil}), do: :ok
+  def terminate(%__MODULE__{from: from}), do: GenServer.reply(from, {:error, :request_timeout})
+
+  def valid_from(%__MODULE__{from: nil}, _version), do: nil
+
+  def valid_from(
+        %__MODULE__{user_version: {theater_version, seat_version}, version: seat_version},
+        theater_version
+      ) do
+    nil
+  end
+
+  def valid_from(%__MODULE__{from: from}, _version), do: from
+
+  def flash(seat, :unchanged), do: seat
+
+  def flash(%__MODULE__{version: version} = seat, flashes) do
+    %{seat | flashes: flashes, version: version + 1}
+  end
+
+  def load_and_update_seat(
+        %__MODULE__{
+          session: session,
+          locale: locale,
+          version: seat_version,
+          flashes: flashes
+        } = seat,
+        module,
+        assigns,
+        theater_version
+      ) do
+    assigns = build_assigns(session, assigns, flashes)
+    body = Gettext.with_locale(locale, fn -> module.body(assigns) end)
+    {%{seat | history: [{{theater_version, seat_version}, Html.make_patch(body)}]}, body}
+  end
+
+  def diff_and_update_seat(
+        %__MODULE__{
+          session: session,
+          locale: locale,
+          version: seat_version,
+          flashes: flashes,
+          user_version: user_version,
+          history: history
+        } = seat,
+        module,
+        assigns,
+        theater_version
+      ) do
+    assigns = build_assigns(session, assigns, flashes)
+    body = Gettext.with_locale(locale, fn -> module.body(assigns) end)
+    history = push_history(history, {theater_version, seat_version}, Html.make_patch(body))
+    diff = diff_history(history, user_version)
+    {%{seat | from: nil, history: Enum.take(history, @kept_histories)}, diff}
+  end
+
+  defp build_assigns(session, assigns, flashes) do
+    session
+    |> merge(assigns)
+    |> merge(flashes)
+  end
+
+  defp push_history([], version, data), do: [{version, data}]
+
+  defp push_history([{past_version, past_data} | tail], version, data) do
+    [{version, data}, {past_version, Html.diff_list(data, past_data)} | tail]
+  end
+
+  defp diff_history([{_top_version, top_data} | rest], version) do
+    diff_history_rec(rest, version, []) || top_data
+  end
+
+  defp diff_history_rec([], _versioon, _acc), do: nil
+
+  defp diff_history_rec([{version, this_diff} | _rest], version, acc) do
+    Html.merge_list(this_diff, acc)
+  end
+
+  defp diff_history_rec([{_this_version, this_diff} | rest], version, acc) do
+    diff_history_rec(rest, version, Html.merge_list(this_diff, acc))
+  end
+
+  defp merge(map, nil), do: map
+  defp merge(map, struct), do: Map.merge(map, Map.delete(struct, :__struct__))
+end

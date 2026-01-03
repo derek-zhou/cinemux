@@ -1,0 +1,239 @@
+defmodule Multiplex.Html do
+  @moduledoc """
+  Provide helper function and macros to write html programatically into a chardata
+  """
+
+  @doc ~S"""
+  convert AST to HTML iodata
+  """
+  def export(ast) when is_list(ast), do: export_rec(ast, [])
+  def export(node), do: export_node(node)
+
+  defp export_rec([], acc), do: Enum.reverse(acc)
+  defp export_rec([h | l], acc), do: export_rec(l, [export(h) | acc])
+
+  defp export_node(str) when is_binary(str), do: str
+
+  defp export_node({:"shadow-div", content, attrs}) do
+    wrap_node(:"shadow-div", wrap_node(:template, export(content), shadowrootmode: "open"), attrs)
+  end
+
+  defp export_node({tag, nil}), do: "<#{tag}>\n"
+  defp export_node({tag, []}), do: "<#{tag}></#{tag}>\n"
+  defp export_node({tag, str}) when is_binary(str), do: "<#{tag}>#{str}</#{tag}>\n"
+
+  defp export_node({tag, nil, attrs}), do: null_node(tag, attrs)
+  defp export_node({tag, [], attrs}), do: one_node(tag, attrs)
+
+  defp export_node({tag, str, attrs}) when is_binary(str) do
+    "<#{tag}#{attr_string(attrs)}>#{str}</#{tag}>\n"
+  end
+
+  defp export_node({tag, content}), do: wrap_node(tag, export(content))
+
+  defp export_node({tag, content, attrs}), do: wrap_node(tag, export(content), attrs)
+
+  defp null_node(tag, attrs), do: "<#{tag}#{attr_string(attrs)}>\n"
+
+  defp one_node(tag, attrs), do: "<#{tag}#{attr_string(attrs)}></#{tag}>\n"
+
+  defp wrap_node(tag, content, attrs) do
+    ["<#{tag}#{attr_string(attrs)}>\n", content, "</#{tag}>\n"]
+  end
+
+  defp wrap_node(tag, content), do: ["<#{tag}>\n", content, "</#{tag}>\n"]
+
+  @doc ~S"""
+  short hand for a stylesheet
+  """
+  def style(style), do: {:link, nil, rel: "stylesheet", href: style}
+
+  @doc ~S"""
+  short hand for a stylesheet
+  """
+  def styles(styles), do: Enum.map(styles, &style/1)
+
+  @doc ~S"""
+  hide host to avoid FOUC
+  """
+  def shadow_style(style) do
+    [{:style, ":host {visibility: hidden;}"}, style(style)]
+  end
+
+  @doc ~S"""
+  hide host to avoid FOUC
+  """
+  def shadow_styles(styles) do
+    [{:style, ":host {visibility: hidden;}"} | Enum.map(styles, &style/1)]
+  end
+
+  @doc ~S"""
+  use ast to produce a list of  {key, iodata}
+  """
+  def make_patch(ast, key \\ "_") do
+    {data, list} = to_data(ast, [])
+    [{key, data} | list]
+  end
+
+  @doc ~S"""
+  use ast to produce a list of templates
+  """
+  def make_templates(ast, key \\ "_") do
+    {data, list} = to_data(ast, [])
+    Enum.map([{key, data} | list], fn {key, value} -> {:template, value, id: key} end)
+  end
+
+  @doc ~S"""
+  add ast to a list of {key, iodata}
+  """
+  def add_ast(list, [], key), do: [{key, []} | list]
+
+  def add_ast(list, ast, key) do
+    {data, list} = to_data(ast, list)
+    [{key, data} | list]
+  end
+
+  defp to_data_rec([], acc, list), do: {Enum.reverse(acc), list}
+
+  defp to_data_rec([h | l], acc, list) do
+    {h_data, list} = to_data(h, list)
+    to_data_rec(l, [h_data | acc], list)
+  end
+
+  defp to_data(ast, list) when is_list(ast), do: to_data_rec(ast, [], list)
+  defp to_data(item, list), do: item_to_data(item, list)
+
+  defp item_to_data(str, list) when is_binary(str), do: {str, list}
+
+  defp item_to_data({:"null-div", content, [target: id]}, list) do
+    {"", add_ast(list, content, id)}
+  end
+
+  defp item_to_data({:"splice-div", content, [{:target, id} | _] = attrs}, list) do
+    {one_node(:"splice-div", attrs), add_ast(list, content, id)}
+  end
+
+  defp item_to_data({:"shadow-div", content, [{:target, id} | _] = attrs}, list) do
+    {one_node(:"shadow-div", attrs), add_ast(list, content, id)}
+  end
+
+  defp item_to_data({tag, nil}, list), do: {"<#{tag}>\n", list}
+  defp item_to_data({tag, []}, list), do: {"<#{tag}></#{tag}>\n", list}
+
+  defp item_to_data({tag, str}, list) when is_binary(str) do
+    {"<#{tag}>#{str}</#{tag}>\n", list}
+  end
+
+  defp item_to_data({tag, nil, attrs}, list), do: {null_node(tag, attrs), list}
+  defp item_to_data({tag, [], attrs}, list), do: {one_node(tag, attrs), list}
+
+  defp item_to_data({tag, str, attrs}, list) when is_binary(str) do
+    {"<#{tag}#{attr_string(attrs)}>#{str}</#{tag}>\n", list}
+  end
+
+  defp item_to_data({tag, content}, list) do
+    {data, list} = to_data(content, list)
+    {["<#{tag}\n>", data, "</#{tag}>\n"], list}
+  end
+
+  defp item_to_data({tag, content, attrs}, list) do
+    {data, list} = to_data(content, list)
+    {["<#{tag}#{attr_string(attrs)}>\n", data, "</#{tag}>\n"], list}
+  end
+
+  @doc ~S"""
+  convert a list of {key, iodata} to a list of templates
+  """
+  def patch_to_templates(list) do
+    Enum.map(list, fn {key, value} -> {:template, value, id: key} end)
+  end
+
+  @doc ~S"""
+  diff 2 lists of {key, data}, return the a list with all items from new that are different
+  from old
+  """
+  def diff_list(new, old) do
+    map = Map.new(old)
+    Enum.reject(new, fn {key, value} -> value == Map.get(map, key, []) end)
+  end
+
+  @doc ~S"""
+  merge 2 lists of {key, data}, return the a list with all items from both lists and new
+  override the old
+  """
+  def merge_list(old, []), do: old
+  def merge_list([], new), do: new
+
+  def merge_list(old, new) do
+    map = Map.new(new)
+
+    Enum.reduce(Enum.reverse(old), new, fn {key, _value} = item, new ->
+      if Map.has_key?(map, key), do: new, else: [item | new]
+    end)
+  end
+
+  @doc ~S"""
+  escape the string to be HTML safe
+  """
+  def escape(str) when is_binary(str) do
+    IO.iodata_to_binary(to_iodata(str, 0, str, []))
+  end
+
+  # following code lifted from Plug.HTML
+  escapes = [
+    {?<, "&lt;"},
+    {?>, "&gt;"},
+    {?&, "&amp;"},
+    {?", "&quot;"},
+    {?', "&#39;"}
+  ]
+
+  for {match, insert} <- escapes do
+    defp to_iodata(<<unquote(match), rest::bits>>, skip, original, acc) do
+      to_iodata(rest, skip + 1, original, [acc | unquote(insert)])
+    end
+  end
+
+  defp to_iodata(<<_char, rest::bits>>, skip, original, acc) do
+    to_iodata(rest, skip, original, acc, 1)
+  end
+
+  defp to_iodata(<<>>, _skip, _original, acc) do
+    acc
+  end
+
+  for {match, insert} <- escapes do
+    defp to_iodata(<<unquote(match), rest::bits>>, skip, original, acc, len) do
+      part = binary_part(original, skip, len)
+      to_iodata(rest, skip + len + 1, original, [acc, part | unquote(insert)])
+    end
+  end
+
+  defp to_iodata(<<_char, rest::bits>>, skip, original, acc, len) do
+    to_iodata(rest, skip, original, acc, len + 1)
+  end
+
+  defp to_iodata(<<>>, 0, original, _acc, _len) do
+    original
+  end
+
+  defp to_iodata(<<>>, skip, original, acc, len) do
+    [acc | binary_part(original, skip, len)]
+  end
+
+  defp attr_string(attrs) do
+    attrs |> Enum.map(&one_attr_string/1) |> Enum.join()
+  end
+
+  defp one_attr_string({key, value}) do
+    case value do
+      nil -> " #{key}"
+      true -> " #{key}"
+      false -> ""
+      list when is_list(list) -> " #{key}=\"#{Enum.join(list, " ")}\""
+      v -> " #{key}=\"#{v}\""
+    end
+  end
+
+  defp one_attr_string({key}), do: " #{key}"
+end
