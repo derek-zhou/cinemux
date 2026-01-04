@@ -82,13 +82,7 @@ defmodule Multiplex.Theater do
   return {new_flashes, new_assigns} or {new_flashes, new_assigns, new_status}
   new_flashes and new_assigns could be :unchanged
   """
-  @callback handle_post(
-              params :: map,
-              token :: String.t(),
-              session :: map,
-              flashes :: term,
-              assigns :: term
-            ) ::
+  @callback handle_post(params :: map, flashes :: term, assigns :: term) ::
               {new_flashes :: term, new_assigns :: term}
               | {new_flashes :: term, new_assigns :: term, new_status :: atom}
 
@@ -101,6 +95,11 @@ defmodule Multiplex.Theater do
   Invoked before handle_post to clean up the flashes.
   """
   @callback reset_flashes(flashes :: term) :: term
+
+  @doc """
+  the list of keys to save in session
+  """
+  @callback session_keys() :: list
 
   @doc """
   start the theater on demand
@@ -189,7 +188,7 @@ defmodule Multiplex.Theater do
 
   @impl true
   def handle_call(
-        {:poll, token, session, user_version, locale},
+        {:poll, token, user_version},
         from,
         %__MODULE__{
           module: module,
@@ -202,7 +201,7 @@ defmodule Multiplex.Theater do
     case Map.fetch(seats, token) do
       {:ok, seat} ->
         %Seat{version: seat_version} =
-          seat = Seat.update(seat, user_version, from, session, locale)
+          seat = Seat.update(seat, user_version, from)
 
         case Seat.valid_from(seat, theater_version) do
           nil ->
@@ -241,8 +240,7 @@ defmodule Multiplex.Theater do
       seat =
       assigns
       |> module.init_flashes()
-      |> Seat.init()
-      |> Seat.update(0, nil, session, locale)
+      |> Seat.init(session, module.session_keys(), locale)
 
     # only run user code when the theater is still open. user code can modify assigns/status
     {%Seat{version: seat_version} = seat,
@@ -251,8 +249,8 @@ defmodule Multiplex.Theater do
         :open ->
           params
           |> Map.put("action", "load")
-          |> module.handle_post(token, session, flashes, assigns)
-          |> handle(seat, state)
+          |> module.handle_post(token, flashes, assigns)
+          |> handle(seat, state, token)
 
         _ ->
           {seat, state}
@@ -272,7 +270,7 @@ defmodule Multiplex.Theater do
 
   @impl true
   def handle_cast(
-        {:post, token, session, params},
+        {:post, token, params},
         %__MODULE__{
           status: :open,
           module: module,
@@ -286,12 +284,13 @@ defmodule Multiplex.Theater do
         {:noreply, state, @running_timeout}
 
       {:ok, %Seat{flashes: flashes} = seat} ->
-        %Seat{flashes: flashes} = seat = Seat.flash(seat, module.reset_flashes(flashes))
+        %Seat{flashes: flashes} =
+          seat = Seat.flash(seat, module.reset_flashes(flashes), module.session_keys(), token)
 
         {seat, state} =
           params
-          |> module.handle_post(token, session, flashes, assigns)
-          |> handle(seat, state)
+          |> module.handle_post(token, flashes, assigns)
+          |> handle(seat, state, token)
 
         {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
     end
@@ -303,12 +302,13 @@ defmodule Multiplex.Theater do
   defp handle({assigns, status}, state), do: force_assign(%{state | status: status}, assigns)
   defp handle(assigns, state), do: assign(state, assigns)
 
-  defp handle({flashes, assigns}, seat, state) do
-    {Seat.flash(seat, flashes), assign(state, assigns)}
+  defp handle({flashes, assigns}, seat, %__MODULE__{module: module} = state, token) do
+    {Seat.flash(seat, flashes, module.session_keys(), token), assign(state, assigns)}
   end
 
-  defp handle({flashes, assigns, status}, seat, state) do
-    {Seat.flash(seat, flashes), force_assign(%{state | status: status}, assigns)}
+  defp handle({flashes, assigns, status}, seat, %__MODULE__{module: module} = state, token) do
+    {Seat.flash(seat, flashes, module.session_keys(), token),
+     force_assign(%{state | status: status}, assigns)}
   end
 
   defp show(%__MODULE__{show_pending?: true} = state), do: state

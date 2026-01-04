@@ -15,6 +15,7 @@ defmodule Multiplex.Application do
 
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options
+    Multiplex.Session.init()
     opts = [strategy: :one_for_one, name: Multiplex.Supervisor]
     Supervisor.start_link(children, opts)
   end

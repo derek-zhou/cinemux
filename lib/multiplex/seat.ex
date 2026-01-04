@@ -3,15 +3,13 @@ defmodule Multiplex.Seat do
   I provide functions to manage a seat of a theater
   """
 
-  alias Multiplex.Html
+  alias Multiplex.{Html, Session}
 
   @kept_histories 10
 
   defstruct [
     # the pid of the polling process
     from: nil,
-    # a copy of the user session
-    session: nil,
     # the locale of this seat
     locale: nil,
     # flashes are seat local storage managed by the callback module, should be a struct
@@ -25,16 +23,28 @@ defmodule Multiplex.Seat do
     history: []
   ]
 
-  def update(%__MODULE__{from: nil} = seat, version, from, session, locale) do
-    %{seat | from: from, user_version: version, session: session, locale: locale}
+  def update(%__MODULE__{from: nil} = seat, version, from) do
+    %{seat | from: from, user_version: version}
   end
 
-  def update(%__MODULE__{from: old} = seat, version, from, session, locale) do
+  def update(%__MODULE__{from: old} = seat, version, from) do
     GenServer.reply(old, {:error, :conflict})
-    %{seat | from: from, user_version: version, session: session, locale: locale}
+    %{seat | from: from, user_version: version}
   end
 
-  def init(flashes), do: %__MODULE__{flashes: flashes}
+  def init(nil, _session, locale, _keys, locale), do: %__MODULE__{flashes: nil, locale: locale}
+
+  def init(flashes, session, keys, locale) do
+    flashes =
+      Enum.reduce(keys, flashes, fn key, flashes ->
+        case Map.fetch(session, key) do
+          {:ok, value} -> Map.put(flashes, key, value)
+          :error -> flashes
+        end
+      end)
+
+    %__MODULE__{flashes: flashes, locale: locale}
+  end
 
   def exit(%__MODULE__{from: from} = seat, from), do: %{seat | from: nil}
   def exit(seat, _from), do: seat
@@ -54,15 +64,28 @@ defmodule Multiplex.Seat do
 
   def valid_from(%__MODULE__{from: from}, _version), do: from
 
-  def flash(seat, :unchanged), do: seat
+  def flash(seat, :unchanged, _keys, _token), do: seat
 
-  def flash(%__MODULE__{version: version} = seat, flashes) do
+  def flash(
+        %__MODULE__{version: version, flashes: old_flashes} = seat,
+        flashes,
+        keys,
+        token
+      ) do
+    Enum.each(keys, fn key ->
+      value = Map.get(flashes, key)
+
+      case Map.get(old_flashes, key) do
+        ^value -> :ok
+        _ -> Session.put(token, key, value)
+      end
+    end)
+
     %{seat | flashes: flashes, version: version + 1}
   end
 
   def load_and_update_seat(
         %__MODULE__{
-          session: session,
           locale: locale,
           version: seat_version,
           flashes: flashes
@@ -71,14 +94,13 @@ defmodule Multiplex.Seat do
         assigns,
         theater_version
       ) do
-    assigns = build_assigns(session, assigns, flashes)
+    assigns = build_assigns(assigns, flashes)
     body = Gettext.with_locale(locale, fn -> module.body(assigns) end)
     {%{seat | history: [{{theater_version, seat_version}, Html.make_patch(body)}]}, body}
   end
 
   def diff_and_update_seat(
         %__MODULE__{
-          session: session,
           locale: locale,
           version: seat_version,
           flashes: flashes,
@@ -89,15 +111,15 @@ defmodule Multiplex.Seat do
         assigns,
         theater_version
       ) do
-    assigns = build_assigns(session, assigns, flashes)
+    assigns = build_assigns(assigns, flashes)
     body = Gettext.with_locale(locale, fn -> module.body(assigns) end)
     history = push_history(history, {theater_version, seat_version}, Html.make_patch(body))
     diff = diff_history(history, user_version)
     {%{seat | from: nil, history: Enum.take(history, @kept_histories)}, diff}
   end
 
-  defp build_assigns(session, assigns, flashes) do
-    session
+  defp build_assigns(assigns, flashes) do
+    %{}
     |> merge(assigns)
     |> merge(flashes)
   end
