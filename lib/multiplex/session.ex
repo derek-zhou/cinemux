@@ -43,6 +43,62 @@ defmodule Multiplex.Session do
   """
   def get(token), do: ETS.lookup(@ets_sessions, token)
 
+  @doc ~S"""
+  get all the key/value pair associated with the token, return a list of 3 tuple:
+  token, key, value. If token does not exist in ETS, call the backup and cache it
+  """
+  def get_or_load(token) do
+    case get(token) do
+      [] -> load(token)
+      list -> list
+    end
+  end
+
+  @doc ~S"""
+  associate user with token
+  """
+  def login(token, user) do
+    add(token, user: user)
+
+    case Application.get_env(:multiplex, :session_storage) do
+      nil -> :ok
+      storage -> apply(storage[:module], storage[:login] || :login, [token, user])
+    end
+  end
+
+  @doc ~S"""
+  dis-associate the user from token
+  """
+  def logout(token) do
+    remove(token, :user)
+
+    case Application.get_env(:multiplex, :session_storage) do
+      nil -> :ok
+      storage -> apply(storage[:module], storage[:logout] || :logout, [token])
+    end
+  end
+
+  defp load(token) do
+    case Application.get_env(:multiplex, :session_storage) do
+      nil ->
+        []
+
+      storage ->
+        case apply(storage[:module], storage[:load_session] || :load_session, [token]) do
+          [] ->
+            ETS.insert(@ets_sessions, {token, :__place_holder, true})
+            [{token, :__place_holder, true}]
+
+          keywords ->
+            Enum.each(keywords, fn {key, value} ->
+              ETS.insert(@ets_sessions, {token, key, value})
+            end)
+
+            Enum.map(keywords, fn {key, value} -> {token, key, value} end)
+        end
+    end
+  end
+
   defp remove_key(token, key) do
     case ETS.lookup(@ets_sessions, token) do
       [] ->

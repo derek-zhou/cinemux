@@ -249,7 +249,7 @@ defmodule Multiplex.Theater do
         :open ->
           params
           |> Map.put("action", "load")
-          |> module.handle_post(token, flashes, assigns)
+          |> module.handle_post(flashes, assigns)
           |> handle(seat, state, token)
 
         _ ->
@@ -289,7 +289,7 @@ defmodule Multiplex.Theater do
 
         {seat, state} =
           params
-          |> module.handle_post(token, flashes, assigns)
+          |> module.handle_post(flashes, assigns)
           |> handle(seat, state, token)
 
         {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
