@@ -160,7 +160,7 @@ defmodule Multiplex.Theater do
 
   @impl true
   def handle_info(:timeout, %__MODULE__{module: module} = state) do
-    Logger.info("Theater #{inspect(module)} closing")
+    Logger.info("Theater #{inspect(module)} #{inspect(name)} closing")
     {:stop, :normal, state}
   end
 
@@ -175,7 +175,7 @@ defmodule Multiplex.Theater do
   end
 
   @impl true
-  def handle_info({:EXIT, _from, _reason}, state), do: {:noreply, state, @idle_timeout}
+  def handle_info({:EXIT, _from, _reason}, state), do: {:noreply, state, timeout(state)}
 
   @impl true
   def handle_info(msg, %__MODULE__{status: :open, module: module, assigns: assigns} = state) do
@@ -184,7 +184,7 @@ defmodule Multiplex.Theater do
   end
 
   @impl true
-  def handle_info(_msg, state), do: {:noreply, state, @idle_timeout}
+  def handle_info(_msg, state), do: {:noreply, state, timeout(state)}
 
   @impl true
   def handle_call(
@@ -297,7 +297,7 @@ defmodule Multiplex.Theater do
   end
 
   @impl true
-  def handle_cast(_msg, state), do: {:noreply, state, @idle_timeout}
+  def handle_cast(_msg, state), do: {:noreply, state, timeout(state)}
 
   defp handle({assigns, status}, state), do: force_assign(%{state | status: status}, assigns)
   defp handle(assigns, state), do: assign(state, assigns)
