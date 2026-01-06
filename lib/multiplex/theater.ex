@@ -159,7 +159,7 @@ defmodule Multiplex.Theater do
   end
 
   @impl true
-  def handle_info(:timeout, %__MODULE__{module: module} = state) do
+  def handle_info(:timeout, %__MODULE__{module: module, name: name} = state) do
     Logger.info("Theater #{inspect(module)} #{inspect(name)} closing")
     {:stop, :normal, state}
   end
