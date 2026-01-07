@@ -55,14 +55,14 @@ defmodule Multiplex.Controller do
         |> put_resp_header("x-theater-status", to_string(status))
         |> patch_html(data)
       else
-        {:error, :conflict} -> action_error(conn, :conflict)
-        {:error, :request_timeout} -> action_error(conn, :request_timeout)
-        {:error, :not_found} -> action_error(conn, :not_found)
-        {:error, reason} -> action_error(conn, :bad_request, inspect(reason))
-        _ -> action_error(conn, :internal_server_error)
+        {:error, :conflict} -> flash_error(conn, :conflict)
+        {:error, :request_timeout} -> flash_error(conn, :request_timeout)
+        {:error, :not_found} -> flash_error(conn, :not_found)
+        {:error, reason} -> flash_error(conn, :bad_request, inspect(reason))
+        _ -> flash_error(conn, :internal_server_error)
       end
     catch
-      :exit, _ -> action_error(conn, :request_timeout)
+      :exit, _ -> flash_error(conn, :request_timeout)
     end
   end
 
@@ -103,10 +103,10 @@ defmodule Multiplex.Controller do
     end
   end
 
-  defp action_error(conn, status, message \\ "") do
+  defp flash_error(conn, status, message \\ "") do
     case Application.get_env(:multiplex, :action_controller) do
       nil -> conn
-      c -> apply(c[:module], c[:action_error] || :action_error, [conn, status, message])
+      c -> apply(c[:module], c[:flash_error] || :flash_error, [conn, status, message])
     end
   end
 

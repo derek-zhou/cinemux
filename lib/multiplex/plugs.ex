@@ -3,7 +3,7 @@ defmodule Multiplex.Plugs do
   collections of plugs to be used in router and elsewhere
   """
   import Plug.Conn
-  alias Multiplex.{Controller, Session}
+  alias Multiplex.Session
 
   @unprotected_methods ~w(HEAD GET OPTIONS)
   @session_key "roastidious_client_token"
@@ -194,15 +194,4 @@ defmodule Multiplex.Plugs do
   def unassign(conn, key), do: %{conn | assigns: Map.delete(conn.assigns, key)}
 
   def merge_assign(conn, map), do: %{conn | assigns: Map.merge(conn.assigns, map)}
-
-  defmacro attend(path, plug) do
-    import Phoenix.Router, only: [get: 4, post: 4]
-
-    path = path <> "/:name"
-
-    quote do
-      get(unquote(path), Controller, unquote(plug), alias: false)
-      post(unquote(path), Controller, unquote(plug), alias: false)
-    end
-  end
 end
