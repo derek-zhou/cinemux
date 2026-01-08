@@ -98,14 +98,14 @@ defmodule Multiplex.Controller do
 
   defp page_error(conn, status, message \\ "") do
     case Application.get_env(:multiplex, :page_controller) do
-      nil -> conn
+      nil -> send_resp(conn, status, message)
       c -> apply(c[:module], c[:page_error] || :page_error, [conn, status, message])
     end
   end
 
   defp flash_error(conn, status, message \\ "") do
     case Application.get_env(:multiplex, :action_controller) do
-      nil -> conn
+      nil -> send_resp(conn, status, message)
       c -> apply(c[:module], c[:flash_error] || :flash_error, [conn, status, message])
     end
   end
