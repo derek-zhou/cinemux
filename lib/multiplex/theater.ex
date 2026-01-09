@@ -64,6 +64,18 @@ defmodule Multiplex.Theater do
   @callback body(assigns :: map) :: term
 
   @doc """
+  send the error status and message as a page
+  """
+  @callback page_error(conn :: Plug.Conn.t(), status :: atom, message :: String.t()) ::
+              Plug.Conn.t()
+
+  @doc """
+  send the error status and message as a flash
+  """
+  @callback flash_error(conn :: Plug.Conn.t(), status :: atom, message :: String.t()) ::
+              Plug.Conn.t()
+
+  @doc """
   Invoked to handle exit messages.
   return new_assigns or {new_assigns, new_status}, new_assigns could be :unchanged
   """
@@ -240,7 +252,7 @@ defmodule Multiplex.Theater do
       seat =
       assigns
       |> module.init_flashes()
-      |> Seat.init(session, module.session_keys(), locale)
+      |> Seat.init(module.session_keys(), session, locale)
 
     # only run user code when the theater is still open. user code can modify assigns/status
     {%Seat{version: seat_version} = seat,

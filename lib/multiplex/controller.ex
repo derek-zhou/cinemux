@@ -22,13 +22,13 @@ defmodule Multiplex.Controller do
              GenServer.call(pid, {:load, token, session, params, locale}) do
         html(conn, wrap(head, body, major, minor, status))
       else
-        {:error, :unauthorized} -> page_error(conn, :unauthorized)
-        {:error, :not_found} -> page_error(conn, :not_found)
-        {:error, reason} -> page_error(conn, :bad_request, inspect(reason))
-        _ -> page_error(conn, :internal_server_error)
+        {:error, :unauthorized} -> page_error(conn, module, :unauthorized)
+        {:error, :not_found} -> page_error(conn, module, :not_found)
+        {:error, reason} -> page_error(conn, module, :bad_request, inspect(reason))
+        _ -> page_error(conn, module, :internal_server_error)
       end
     catch
-      :exit, _ -> page_error(conn, :request_timeout)
+      :exit, _ -> page_error(conn, module, :request_timeout)
     end
   end
 
@@ -55,14 +55,14 @@ defmodule Multiplex.Controller do
         |> put_resp_header("x-theater-status", to_string(status))
         |> patch_html(data)
       else
-        {:error, :conflict} -> flash_error(conn, :conflict)
-        {:error, :request_timeout} -> flash_error(conn, :request_timeout)
-        {:error, :not_found} -> flash_error(conn, :not_found)
-        {:error, reason} -> flash_error(conn, :bad_request, inspect(reason))
-        _ -> flash_error(conn, :internal_server_error)
+        {:error, :conflict} -> flash_error(conn, module, :conflict)
+        {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
+        {:error, :not_found} -> flash_error(conn, module, :not_found)
+        {:error, reason} -> flash_error(conn, module, :bad_request, inspect(reason))
+        _ -> flash_error(conn, module, :internal_server_error)
       end
     catch
-      :exit, _ -> flash_error(conn, :request_timeout)
+      :exit, _ -> flash_error(conn, module, :request_timeout)
     end
   end
 
@@ -96,17 +96,23 @@ defmodule Multiplex.Controller do
     end
   end
 
-  defp page_error(conn, status, message \\ "") do
-    case Application.get_env(:multiplex, :page_controller) do
-      nil -> send_resp(conn, status, message)
-      c -> apply(c[:module], c[:page_error] || :page_error, [conn, status, message])
+  defp page_error(conn, module, status, message \\ "") do
+    if function_exported?(module, :page_error, 3) do
+      conn
+      |> put_status(status)
+      |> module.page_error(status, message)
+    else
+      send_resp(conn, status, message)
     end
   end
 
-  defp flash_error(conn, status, message \\ "") do
-    case Application.get_env(:multiplex, :action_controller) do
-      nil -> send_resp(conn, status, message)
-      c -> apply(c[:module], c[:flash_error] || :flash_error, [conn, status, message])
+  defp flash_error(conn, module, status, message \\ "") do
+    if function_exported?(module, :flash_error, 3) do
+      conn
+      |> put_status(status)
+      |> module.flash_error(status, message)
+    else
+      send_resp(conn, status, message)
     end
   end
 

@@ -32,9 +32,9 @@ defmodule Multiplex.Seat do
     %{seat | from: from, user_version: version}
   end
 
-  def init(nil, _session, locale, _keys, locale), do: %__MODULE__{flashes: nil, locale: locale}
+  def init(nil, _keys, _session, locale), do: %__MODULE__{flashes: nil, locale: locale}
 
-  def init(flashes, session, keys, locale) do
+  def init(flashes, keys, session, locale) do
     flashes =
       Enum.reduce(keys, flashes, fn key, flashes ->
         case Map.fetch(session, key) do

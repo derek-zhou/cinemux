@@ -18,18 +18,23 @@ defmodule Multiplex.Plugs do
   @doc """
   fetch session and put them into assigns
   """
-  def make_session(conn, _opts) do
-    case get_token(conn) do
-      nil ->
+  def make_session(conn, opts) do
+    case Map.fetch(conn.cookies, @session_key) do
+      :error ->
+        token = new_token()
+
         conn
+        |> put_private(:theater_session_token, token)
         |> put_private(:plug_session_fetch, :done)
         |> put_private(:plug_session, %{})
+        |> register_before_send(&set_session_cookie/1)
 
-      token ->
+      {:ok, token} ->
         session =
           token
-          |> Session.get_or_load()
+          |> Session.get_or_load(opts)
           |> Enum.map(fn {_token, key, value} -> {key, value} end)
+          |> Map.new()
 
         # flashs are used once
         Session.remove(token, [:flash_info, :flash_error])
@@ -37,8 +42,9 @@ defmodule Multiplex.Plugs do
         # unlike in regular plug, we put all session into assigns directly
         session
         |> Enum.reduce(conn, fn {key, value}, conn -> assign(conn, key, value) end)
+        |> put_private(:theater_session_token, token)
         |> put_private(:plug_session_fetch, :done)
-        |> put_private(:plug_session, Map.new(session))
+        |> put_private(:plug_session, session)
     end
   end
 
@@ -84,6 +90,14 @@ defmodule Multiplex.Plugs do
     end
   end
 
+  defp set_session_cookie(%Plug.Conn{private: %{theater_session_token: token}} = conn) do
+    # only set session cookie when there is something in the session
+    case Session.get(token) do
+      [] -> conn
+      _ -> put_resp_cookie(conn, @session_key, token, max_age: @max_age)
+    end
+  end
+
   defp origin_allowed?(conn, uri) do
     uri.host == conn.host and
       uri.scheme == Atom.to_string(conn.scheme) and
@@ -95,65 +109,17 @@ defmodule Multiplex.Plugs do
   """
   def permit_cors(conn, _opts), do: put_resp_header(conn, "access-control-allow-origin", "*")
 
-  @doc """
-  make sure there is a token and fetch the session
-  """
-  def enforce_token_session(conn, _opts) do
-    case get_token(conn) do
-      nil ->
-        token = new_token()
-
-        conn
-        |> put_resp_cookie(@session_key, token, max_age: @max_age)
-        |> put_private(:theater_session_token, token)
-        |> put_private(:plug_session_fetch, :done)
-        |> put_private(:plug_session, %{})
-
-      token ->
-        session =
-          token
-          |> Session.get_or_load()
-          |> Enum.map(fn {_token, key, value} -> {key, value} end)
-          |> Map.new()
-
-        conn
-        |> put_private(:theater_session_token, token)
-        |> put_private(:plug_session_fetch, :done)
-        |> put_private(:plug_session, session)
-    end
-  end
-
-  defp get_token(conn) do
-    case Map.fetch(conn.cookies, @session_key) do
-      :error -> nil
-      {:ok, token} -> token
-    end
-  end
-
   defp new_token(), do: Base.encode64(:crypto.strong_rand_bytes(96))
-
-  defp get_or_make_token(conn) do
-    case get_token(conn) do
-      nil ->
-        token = new_token()
-        {put_resp_cookie(conn, @session_key, token, max_age: @max_age), token}
-
-      token ->
-        {conn, token}
-    end
-  end
 
   @doc """
   stash a value in both assign and session
   """
-  def stash(conn, keywords) do
-    {conn, token} = get_or_make_token(conn)
+  def stash(%Plug.Conn{private: %{theater_session_token: token}} = conn, keywords) do
     Session.add(token, keywords)
     Enum.reduce(keywords, conn, fn {key, value}, conn -> assign(conn, key, value) end)
   end
 
-  def stash(conn, key, value) do
-    {conn, token} = get_or_make_token(conn)
+  def stash(%Plug.Conn{private: %{theater_session_token: token}} = conn, key, value) do
     Session.add(token, [{key, value}])
     assign(conn, key, value)
   end
@@ -161,33 +127,31 @@ defmodule Multiplex.Plugs do
   @doc """
   delete keys from session
   """
-  def unstash(conn, keys) do
-    case get_token(conn) do
-      nil -> :ok
-      token -> Session.remove(token, keys)
-    end
-
+  def unstash(%Plug.Conn{private: %{theater_session_token: token}} = conn, keys) do
+    Session.remove(token, keys)
     conn
   end
 
   @doc """
   login a user
   """
-  def login(conn, user) do
-    {conn, token} = get_or_make_token(conn)
-    Session.login(token, user)
+  def login(
+        %Plug.Conn{private: %{theater_session_token: token}} = conn,
+        user,
+        storage_module \\ nil
+      ) do
+    Session.login(token, user, storage_module)
     assign(conn, :user, user)
   end
 
   @doc """
   logout a user
   """
-  def logout(conn) do
-    case get_token(conn) do
-      nil -> :ok
-      token -> Session.logout(token)
-    end
-
+  def logout(
+        %Plug.Conn{private: %{theater_session_token: token}} = conn,
+        storage_module \\ nil
+      ) do
+    Session.logout(token, storage_module)
     unassign(conn, :user)
   end
 

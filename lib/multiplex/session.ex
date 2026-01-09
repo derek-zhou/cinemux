@@ -6,6 +6,21 @@ defmodule Multiplex.Session do
   alias :ets, as: ETS
   @ets_sessions Multiplex.Sessions
 
+  @doc """
+  login the user to the token in the persistent storage
+  """
+  @callback login(token :: binary, user :: term) :: :ok
+
+  @doc """
+  logout the user from the token in the persistent storage
+  """
+  @callback logout(token :: binary) :: :ok
+
+  @doc """
+  load the user sessions as a keyword list from the persistent storage
+  """
+  @callback load(token :: binary) :: list
+
   def init() do
     ETS.new(@ets_sessions, [:duplicate_bag, :named_table, :public])
   end
@@ -47,9 +62,9 @@ defmodule Multiplex.Session do
   get all the key/value pair associated with the token, return a list of 3 tuple:
   token, key, value. If token does not exist in ETS, call the backup and cache it
   """
-  def get_or_load(token) do
+  def get_or_load(token, opts) do
     case get(token) do
-      [] -> load(token)
+      [] -> load(token, Keyword.get(opts, :session_storage))
       list -> list
     end
   end
@@ -57,45 +72,34 @@ defmodule Multiplex.Session do
   @doc ~S"""
   associate user with token
   """
-  def login(token, user) do
+  def login(token, user, storage_module) do
     add(token, user: user)
-
-    case Application.get_env(:multiplex, :session_storage) do
-      nil -> :ok
-      storage -> apply(storage[:module], storage[:login] || :login, [token, user])
-    end
+    if storage_module, do: storage_module.login(token, user), else: :ok
   end
 
   @doc ~S"""
   dis-associate the user from token
   """
-  def logout(token) do
+  def logout(token, storage_module) do
     remove(token, :user)
-
-    case Application.get_env(:multiplex, :session_storage) do
-      nil -> :ok
-      storage -> apply(storage[:module], storage[:logout] || :logout, [token])
-    end
+    if storage_module, do: storage_module.logout(token), else: :ok
   end
 
-  defp load(token) do
-    case Application.get_env(:multiplex, :session_storage) do
-      nil ->
-        []
+  defp load(token, storage_module) do
+    if storage_module do
+      case storage_module.load(token) do
+        [] ->
+          []
 
-      storage ->
-        case apply(storage[:module], storage[:load_session] || :load_session, [token]) do
-          [] ->
-            ETS.insert(@ets_sessions, {token, :__place_holder, true})
-            [{token, :__place_holder, true}]
+        keywords ->
+          Enum.each(keywords, fn {key, value} ->
+            ETS.insert(@ets_sessions, {token, key, value})
+          end)
 
-          keywords ->
-            Enum.each(keywords, fn {key, value} ->
-              ETS.insert(@ets_sessions, {token, key, value})
-            end)
-
-            Enum.map(keywords, fn {key, value} -> {token, key, value} end)
-        end
+          Enum.map(keywords, fn {key, value} -> {token, key, value} end)
+      end
+    else
+      []
     end
   end
 
