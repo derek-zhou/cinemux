@@ -166,8 +166,9 @@ defmodule Multiplex.Theater do
   end
 
   @impl true
-  def terminate(_reason, %__MODULE__{seats: seats}) do
-    Enum.each(seats, fn {_id, seat} -> Seat.terminate(seat) end)
+  def terminate(_reason, %__MODULE__{module: module, seats: seats}) do
+    keys = module.session_keys()
+    Enum.each(seats, fn {token, seat} -> Seat.terminate(seat, keys, token) end)
   end
 
   @impl true
@@ -245,7 +246,7 @@ defmodule Multiplex.Theater do
       ) do
     case Map.fetch(seats, token) do
       :error -> :ok
-      {:ok, seat} -> Seat.terminate(seat)
+      {:ok, seat} -> Seat.terminate(seat, module.session_keys(), token)
     end
 
     %Seat{flashes: flashes} =
@@ -262,7 +263,7 @@ defmodule Multiplex.Theater do
           params
           |> Map.put("action", "load")
           |> module.handle_post(flashes, assigns)
-          |> handle(seat, state, token)
+          |> handle(seat, state)
 
         _ ->
           {seat, state}
@@ -296,13 +297,12 @@ defmodule Multiplex.Theater do
         {:noreply, state, @running_timeout}
 
       {:ok, %Seat{flashes: flashes} = seat} ->
-        %Seat{flashes: flashes} =
-          seat = Seat.flash(seat, module.reset_flashes(flashes), module.session_keys(), token)
+        %Seat{flashes: flashes} = seat = Seat.flash(seat, module.reset_flashes(flashes))
 
         {seat, state} =
           params
           |> module.handle_post(flashes, assigns)
-          |> handle(seat, state, token)
+          |> handle(seat, state)
 
         {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
     end
@@ -314,13 +314,12 @@ defmodule Multiplex.Theater do
   defp handle({assigns, status}, state), do: force_assign(%{state | status: status}, assigns)
   defp handle(assigns, state), do: assign(state, assigns)
 
-  defp handle({flashes, assigns}, seat, %__MODULE__{module: module} = state, token) do
-    {Seat.flash(seat, flashes, module.session_keys(), token), assign(state, assigns)}
+  defp handle({flashes, assigns}, seat, state) do
+    {Seat.flash(seat, flashes), assign(state, assigns)}
   end
 
-  defp handle({flashes, assigns, status}, seat, %__MODULE__{module: module} = state, token) do
-    {Seat.flash(seat, flashes, module.session_keys(), token),
-     force_assign(%{state | status: status}, assigns)}
+  defp handle({flashes, assigns, status}, seat, state) do
+    {Seat.flash(seat, flashes), force_assign(%{state | status: status}, assigns)}
   end
 
   defp show(%__MODULE__{show_pending?: true} = state), do: state

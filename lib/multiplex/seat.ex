@@ -49,9 +49,12 @@ defmodule Multiplex.Seat do
   def exit(%__MODULE__{from: from} = seat, from), do: %{seat | from: nil}
   def exit(seat, _from), do: seat
 
-  def terminate(nil), do: :ok
-  def terminate(%__MODULE__{from: nil}), do: :ok
-  def terminate(%__MODULE__{from: from}), do: GenServer.reply(from, {:error, :request_timeout})
+  def terminate(nil, _keys, _token), do: :ok
+
+  def terminate(%__MODULE__{from: from, flashes: flashes}, keys, token) do
+    if from, do: GenServer.reply(from, {:error, :request_timeout})
+    Session.add(token, Enum.map(keys, fn key -> {key, Map.get(flashes, key)} end))
+  end
 
   def valid_from(%__MODULE__{from: nil}, _version), do: nil
 
@@ -64,23 +67,9 @@ defmodule Multiplex.Seat do
 
   def valid_from(%__MODULE__{from: from}, _version), do: from
 
-  def flash(seat, :unchanged, _keys, _token), do: seat
+  def flash(seat, :unchanged), do: seat
 
-  def flash(
-        %__MODULE__{version: version, flashes: old_flashes} = seat,
-        flashes,
-        keys,
-        token
-      ) do
-    Enum.each(keys, fn key ->
-      value = Map.get(flashes, key)
-
-      case Map.get(old_flashes, key) do
-        ^value -> :ok
-        _ -> Session.put(token, key, value)
-      end
-    end)
-
+  def flash(%__MODULE__{version: version} = seat, flashes) do
     %{seat | flashes: flashes, version: version + 1}
   end
 
