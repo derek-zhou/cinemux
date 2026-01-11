@@ -32,8 +32,6 @@ defmodule Multiplex.Seat do
     %{seat | from: from, user_version: version}
   end
 
-  def init(nil, _keys, _session, locale), do: %__MODULE__{flashes: nil, locale: locale}
-
   def init(flashes, keys, session, locale) do
     flashes =
       Enum.reduce(keys, flashes, fn key, flashes ->
@@ -53,7 +51,15 @@ defmodule Multiplex.Seat do
 
   def terminate(%__MODULE__{from: from, flashes: flashes}, keys, token) do
     if from, do: GenServer.reply(from, {:error, :request_timeout})
-    Session.add(token, Enum.map(keys, fn key -> {key, Map.get(flashes, key)} end))
+    # reduce churn on session by not saving identical value
+    session = token |> Session.get() |> Map.new()
+
+    diff =
+      keys
+      |> Enum.map(fn key -> {key, Map.get(flashes, key)} end)
+      |> Enum.reject(fn {key, value} -> value == Map.get(session, key) end)
+
+    Session.add(token, diff)
   end
 
   def valid_from(%__MODULE__{from: nil}, _version), do: nil

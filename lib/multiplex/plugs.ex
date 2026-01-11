@@ -30,12 +30,7 @@ defmodule Multiplex.Plugs do
         |> register_before_send(&set_session_cookie/1)
 
       {:ok, token} ->
-        session =
-          token
-          |> Session.get_or_load(opts)
-          |> Enum.map(fn {_token, key, value} -> {key, value} end)
-          |> Map.new()
-
+        session = token |> Session.get_or_load(opts) |> Map.new()
         # flashs are used once
         Session.remove(token, [:flash_info, :flash_error])
 
@@ -93,8 +88,12 @@ defmodule Multiplex.Plugs do
   defp set_session_cookie(%Plug.Conn{private: %{theater_session_token: token}} = conn) do
     # only set session cookie when there is something in the session
     case Session.get(token) do
-      [] -> conn
-      _ -> put_resp_cookie(conn, @session_key, token, max_age: @max_age)
+      [] ->
+        conn
+
+      _ ->
+        Session.clean_up(token)
+        put_resp_cookie(conn, @session_key, token, max_age: @max_age)
     end
   end
 

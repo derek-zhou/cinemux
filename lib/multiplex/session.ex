@@ -4,7 +4,12 @@ defmodule Multiplex.Session do
   """
 
   alias :ets, as: ETS
+  use GenServer
+  require Logger
   @ets_sessions Multiplex.Sessions
+  @background_delay 3600
+
+  defstruct stack: [], queue: []
 
   @doc """
   login the user to the token in the persistent storage
@@ -21,9 +26,28 @@ defmodule Multiplex.Session do
   """
   @callback load(token :: binary) :: list
 
-  def init() do
-    ETS.new(@ets_sessions, [:duplicate_bag, :named_table, :public])
+  # client
+
+  @doc false
+  def start_link(default) when is_list(default) do
+    GenServer.start_link(__MODULE__, default, name: __MODULE__)
   end
+
+  @impl true
+  def init(_) do
+    ETS.new(@ets_sessions, [:duplicate_bag, :named_table, :public])
+    {:ok, %__MODULE__{}}
+  end
+
+  @impl true
+  def handle_cast({:enqueue, token}, %__MODULE__{stack: stack} = state) do
+    {:noreply, cancel_expired(%{state | stack: [{token, NaiveDateTime.utc_now()} | stack]})}
+  end
+
+  @doc """
+  clean up untouched session, return :ok
+  """
+  def clean_up(token), do: GenServer.cast(__MODULE__, {:enqueue, token})
 
   @doc ~S"""
   add the key/value pair to be associated with the token
@@ -53,10 +77,13 @@ defmodule Multiplex.Session do
   def delete(token), do: ETS.delete(@ets_sessions, token)
 
   @doc ~S"""
-  get all the key/value pair associated with the token, return a list of 3 tuple:
-  token, key, value
+  get all the key/value pair associated with the token, return a keyword list of {key, value}
   """
-  def get(token), do: ETS.lookup(@ets_sessions, token)
+  def get(token) do
+    @ets_sessions
+    |> ETS.lookup(token)
+    |> Enum.map(fn {_token, key, value} -> {key, value} end)
+  end
 
   @doc ~S"""
   get all the key/value pair associated with the token, return a list of 3 tuple:
@@ -96,11 +123,17 @@ defmodule Multiplex.Session do
             ETS.insert(@ets_sessions, {token, key, value})
           end)
 
-          Enum.map(keywords, fn {key, value} -> {token, key, value} end)
+          keywords
       end
     else
       []
     end
+  end
+
+  defp has_key?(token, key) do
+    @ets_sessions
+    |> ETS.lookup(token)
+    |> Enum.any?(fn item -> elem(item, 1) == key end)
   end
 
   defp remove_key(token, key) do
@@ -129,6 +162,21 @@ defmodule Multiplex.Session do
             ETS.delete_object(@ets_sessions, object)
           end
         end)
+    end
+  end
+
+  defp cancel_expired(%__MODULE__{queue: [], stack: stack} = state) do
+    %{state | queue: Enum.reverse(stack), stack: []}
+  end
+
+  defp cancel_expired(%__MODULE__{queue: [{token, time} | tail]} = state) do
+    expire_date = NaiveDateTime.utc_now() |> NaiveDateTime.add(0 - @background_delay)
+
+    if NaiveDateTime.diff(time, expire_date) < 0 do
+      unless has_key?(token, :user), do: delete(token)
+      cancel_expired(%{state | queue: tail})
+    else
+      state
     end
   end
 end

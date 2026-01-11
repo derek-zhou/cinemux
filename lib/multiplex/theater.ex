@@ -166,14 +166,18 @@ defmodule Multiplex.Theater do
   end
 
   @impl true
-  def terminate(_reason, %__MODULE__{module: module, seats: seats}) do
+  def terminate(_reason, %__MODULE__{module: module, name: name, seats: seats}) do
     keys = module.session_keys()
-    Enum.each(seats, fn {token, seat} -> Seat.terminate(seat, keys, token) end)
+
+    Enum.each(seats, fn {token, seat} ->
+      Logger.debug("terminating seat #{token} for theater #{inspect(module)} #{name}")
+      Seat.terminate(seat, keys, token)
+    end)
   end
 
   @impl true
   def handle_info(:timeout, %__MODULE__{module: module, name: name} = state) do
-    Logger.info("Theater #{inspect(module)} #{inspect(name)} closing")
+    Logger.info("Theater #{inspect(module)} #{name} closing")
     {:stop, :normal, state}
   end
 
@@ -239,21 +243,27 @@ defmodule Multiplex.Theater do
         _from,
         %__MODULE__{
           module: module,
+          name: name,
           assigns: assigns,
           seats: seats,
           status: status
         } = state
       ) do
-    case Map.fetch(seats, token) do
-      :error -> :ok
-      {:ok, seat} -> Seat.terminate(seat, module.session_keys(), token)
-    end
-
     %Seat{flashes: flashes} =
       seat =
-      assigns
-      |> module.init_flashes()
-      |> Seat.init(module.session_keys(), session, locale)
+      case Map.fetch(seats, token) do
+        {:ok, seat} ->
+          Logger.debug("reinitializing seat #{token} for theater #{inspect(module)} #{name}")
+          Seat.terminate(seat, module.session_keys(), token)
+          Seat.init(seat.flashes, [], nil, locale)
+
+        :error ->
+          Logger.debug("initializing seat #{token} for theater #{inspect(module)} #{name}")
+
+          assigns
+          |> module.init_flashes()
+          |> Seat.init(module.session_keys(), session, locale)
+      end
 
     # only run user code when the theater is still open. user code can modify assigns/status
     {%Seat{version: seat_version} = seat,

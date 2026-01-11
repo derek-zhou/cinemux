@@ -7,15 +7,15 @@ defmodule Multiplex.Application do
 
   def start(_type, _args) do
     children = [
-      # start the registry for linters
+      Multiplex.Session,
+      # start the registry for theaters
       {Registry, keys: :unique, name: Multiplex.Theaters},
-      # start the supervisor for linters
+      # start the supervisor for theaters
       {DynamicSupervisor, strategy: :one_for_one, name: Multiplex.TheaterSupervisor}
     ]
 
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options
-    Multiplex.Session.init()
     opts = [strategy: :one_for_one, name: Multiplex.Supervisor]
     Supervisor.start_link(children, opts)
   end
