@@ -9,7 +9,7 @@ defmodule Multiplex.Session do
   @ets_sessions Multiplex.Sessions
   @background_delay 3600
 
-  defstruct stack: [], queue: []
+  defstruct stack: [], queue: [], epoch: nil
 
   @doc """
   login the user to the token in the persistent storage
@@ -36,12 +36,12 @@ defmodule Multiplex.Session do
   @impl true
   def init(_) do
     ETS.new(@ets_sessions, [:duplicate_bag, :named_table, :public])
-    {:ok, %__MODULE__{}}
+    {:ok, %__MODULE__{epoch: NaiveDateTime.utc_now()}}
   end
 
   @impl true
   def handle_cast({:enqueue, token}, %__MODULE__{stack: stack} = state) do
-    {:noreply, cancel_expired(%{state | stack: [{token, NaiveDateTime.utc_now()} | stack]})}
+    {:noreply, mature(%{state | stack: [token | stack]})}
   end
 
   @doc """
@@ -165,18 +165,15 @@ defmodule Multiplex.Session do
     end
   end
 
-  defp cancel_expired(%__MODULE__{queue: [], stack: stack} = state) do
-    %{state | queue: Enum.reverse(stack), stack: []}
-  end
+  defp mature(%__MODULE__{queue: queue, stack: stack, epoch: epoch} = state) do
+    now = NaiveDateTime.utc_now()
+    expire_date = NaiveDateTime.add(now, 0 - @background_delay)
 
-  defp cancel_expired(%__MODULE__{queue: [{token, time} | tail]} = state) do
-    expire_date = NaiveDateTime.utc_now() |> NaiveDateTime.add(0 - @background_delay)
-
-    if NaiveDateTime.diff(time, expire_date) < 0 do
-      unless has_key?(token, :user), do: delete(token)
-      cancel_expired(%{state | queue: tail})
-    else
+    if NaiveDateTime.diff(epoch, expire_date) >= 0 do
       state
+    else
+      Enum.each(queue, fn token -> unless has_key?(token, :user), do: delete(token) end)
+      %{state | queue: stack, stack: [], epoch: now}
     end
   end
 end
