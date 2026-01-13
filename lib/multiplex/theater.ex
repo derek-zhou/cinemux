@@ -167,11 +167,9 @@ defmodule Multiplex.Theater do
 
   @impl true
   def terminate(_reason, %__MODULE__{module: module, name: name, seats: seats}) do
-    keys = module.session_keys()
-
     Enum.each(seats, fn {token, seat} ->
       Logger.debug("terminating seat #{token} for theater #{inspect(module)} #{name}")
-      Seat.terminate(seat, keys, token)
+      Seat.terminate(seat)
     end)
   end
 
@@ -254,8 +252,8 @@ defmodule Multiplex.Theater do
       case Map.fetch(seats, token) do
         {:ok, seat} ->
           Logger.debug("reinitializing seat #{token} for theater #{inspect(module)} #{name}")
-          Seat.terminate(seat, module.session_keys(), token)
-          Seat.init(seat.flashes, [], nil, locale)
+          Seat.terminate(seat)
+          Seat.init(seat.flashes, module.session_keys(), session, locale)
 
         :error ->
           Logger.debug("initializing seat #{token} for theater #{inspect(module)} #{name}")
@@ -280,6 +278,7 @@ defmodule Multiplex.Theater do
       end
 
     {seat, body} = Seat.load_and_update_seat(seat, module, assigns, theater_version)
+    Seat.write_back(seat.flashes, module.session_keys(), session, token)
 
     {:reply, {:ok, theater_version, seat_version, body, status},
      %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
@@ -293,7 +292,7 @@ defmodule Multiplex.Theater do
 
   @impl true
   def handle_cast(
-        {:post, token, params},
+        {:post, token, session, params},
         %__MODULE__{
           status: :open,
           module: module,
@@ -314,6 +313,7 @@ defmodule Multiplex.Theater do
           |> module.handle_post(flashes, assigns)
           |> handle(seat, state)
 
+        Seat.write_back(seat.flashes, module.session_keys(), session, token)
         {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
     end
   end

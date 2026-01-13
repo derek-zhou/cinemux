@@ -70,13 +70,14 @@ defmodule Multiplex.Controller do
         %Plug.Conn{
           private: %{
             theater_session_token: token,
-            theater_access_type: :action
+            theater_access_type: :action,
+            plug_session: session
           },
           params: %{"name" => name} = params
         } = conn,
         module
       ) do
-    GenServer.cast({:via, Registry, {Theaters, {module, name}}}, {:post, token, params})
+    GenServer.cast({:via, Registry, {Theaters, {module, name}}}, {:post, token, session, params})
     send_resp(conn, :no_content, "")
   end
 

@@ -47,19 +47,17 @@ defmodule Multiplex.Seat do
   def exit(%__MODULE__{from: from} = seat, from), do: %{seat | from: nil}
   def exit(seat, _from), do: seat
 
-  def terminate(nil, _keys, _token), do: :ok
+  def terminate(nil), do: :ok
+  def terminate(%__MODULE__{from: nil}), do: :ok
+  def terminate(%__MODULE__{from: from}), do: GenServer.reply(from, {:error, :request_timeout})
 
-  def terminate(%__MODULE__{from: from, flashes: flashes}, keys, token) do
-    if from, do: GenServer.reply(from, {:error, :request_timeout})
-    # reduce churn on session by not saving identical value
-    session = token |> Session.get() |> Map.new()
-
+  def write_back(flashes, keys, session, token) do
     diff =
       keys
       |> Enum.map(fn key -> {key, Map.get(flashes, key)} end)
       |> Enum.reject(fn {key, value} -> value == Map.get(session, key) end)
 
-    Session.add(token, diff)
+    unless diff == [], do: Session.add(token, diff)
   end
 
   def valid_from(%__MODULE__{from: nil}, _version), do: nil
