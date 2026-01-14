@@ -40,8 +40,18 @@ defmodule Multiplex.Session do
   end
 
   @impl true
-  def handle_cast({:enqueue, token}, %__MODULE__{stack: stack} = state) do
-    {:noreply, mature(%{state | stack: [token | stack]})}
+  def handle_cast(
+        {:enqueue, token},
+        %__MODULE__{queue: queue, stack: stack, epoch: epoch} = state
+      ) do
+    now = NaiveDateTime.utc_now()
+
+    if NaiveDateTime.diff(now, epoch) >= @background_delay do
+      {:noreply, %{state | stack: [token | stack]}}
+    else
+      Enum.each(queue, fn token -> unless has_key?(token, :user), do: delete(token) end)
+      {:noreply, %{state | queue: [token | stack], stack: [], epoch: now}, :hibernate}
+    end
   end
 
   @doc """
@@ -162,18 +172,6 @@ defmodule Multiplex.Session do
             ETS.delete_object(@ets_sessions, object)
           end
         end)
-    end
-  end
-
-  defp mature(%__MODULE__{queue: queue, stack: stack, epoch: epoch} = state) do
-    now = NaiveDateTime.utc_now()
-    expire_date = NaiveDateTime.add(now, 0 - @background_delay)
-
-    if NaiveDateTime.diff(epoch, expire_date) >= 0 do
-      state
-    else
-      Enum.each(queue, fn token -> unless has_key?(token, :user), do: delete(token) end)
-      %{state | queue: stack, stack: [], epoch: now}
     end
   end
 end
