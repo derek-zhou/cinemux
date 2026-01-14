@@ -46,7 +46,7 @@ defmodule Multiplex.Session do
       ) do
     now = NaiveDateTime.utc_now()
 
-    if NaiveDateTime.diff(now, epoch) >= @background_delay do
+    if NaiveDateTime.diff(now, epoch) < @background_delay do
       {:noreply, %{state | stack: [token | stack]}}
     else
       Enum.each(queue, fn token -> unless has_key?(token, :user), do: delete(token) end)
