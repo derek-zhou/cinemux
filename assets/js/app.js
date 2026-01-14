@@ -1,0 +1,408 @@
+// the map that hold all the fragments of the html
+var dom_fragments = new Map();
+var repaint_dirty = false;
+var user_input_dirty_count = 0;
+var should_extract_template = true;
+
+// the client to server access stack
+var c2s_promise_top = null;
+
+// for polling
+var dom_version = "0.0";
+var theater_opened = false;
+var polling_in_progress = false;
+
+function add_content(content) {
+    // content is a bunch of templates
+    for (const current of content.children) {
+	if (current instanceof HTMLTemplateElement) {
+	    dom_fragments.set(current.getAttribute("id"), current.content.cloneNode(true));
+	} else {
+	    console.error("Unrecognized patch item: " + current);
+	}
+    }
+    repaint_dirty = true;
+}
+
+function initial_paint() {
+    extract_template(document.body, "_");
+    // extract is one time only
+    should_extract_template = false;
+    dom_version = meta_get("x-dom-version") || dom_version;
+    theater_opened = meta_get("x-theater-status") == "open";
+    maybe_poll();
+}
+
+function extract_template(elem, target) {
+    let container = elem.shadowRoot || elem;
+    let frag = clone_content(container);
+    dom_fragments.set(target, frag);
+}
+
+function clone_content(container) {
+    let frag = new DocumentFragment();
+    for (const node of container.childNodes) {
+	let clone = clone_node(node);
+	if (clone) {
+	    frag.append(clone);
+	}
+    }
+    return frag;
+}
+
+// this is a deep clone except the custom divs. Have to walk the tree and not rely
+// on cloneNode(true)
+function clone_node(node) {
+    let clone = node.cloneNode();
+    if (node instanceof HTMLElement) {
+	// we cannot rely on custom element's class name here. may not be connected
+	switch(node.tagName) {
+	case "NULL-DIV":
+	    // null div should not be included in the clone
+	    return null;
+	case "SPLICE-DIV":
+	    // splice div should be shallow
+	    return clone;
+	case "SHADOW-DIV":
+	    // shadow div should be shallow
+	    return clone;
+	default:
+	    // everything else should be a deep copy
+	    let frag = clone_content(node);
+	    clone.append(frag);
+	}
+    }
+    return clone;
+}
+
+function meta_get(name) {
+    let meta = document.head.querySelector('meta[name="' + name + '"]');
+    if (meta)
+	return meta.content;
+    else
+	return null;
+}
+
+function force_repaint() {
+    let fragment = dom_fragments.get("_");
+    let junk;
+    repaint_dirty = false;
+    user_input_dirty_count = 0;
+    while (junk = document.body.firstChild)
+	junk.remove();
+    document.body.appendChild(fragment.cloneNode(true));
+}
+
+function repaint() {
+    if (repaint_dirty && user_input_dirty_count == 0)
+	force_repaint();
+}
+
+// scroll to element so that it shows
+function scroll_to(elem) {
+    var box = elem.getBoundingClientRect();
+    if (box.top < 0 || box.top > window.innerHeight) {
+	window.scrollBy({
+	    top: box.top,
+	    left: 0,
+	    behavior: 'smooth'
+	});
+    }
+}
+
+function perform_actions(e) {
+    // only form submission is cancelled. click on a is passed through to allow hash link
+    if (e.type == "submit")
+	e.preventDefault();
+    let stash = new Map();
+    for (const current of e.currentTarget.children) {
+	if (current instanceof CustomAction) {
+	    stash = current.perform(stash);
+	}
+    }
+    // since this is a user action, presumably user will want to see result and discard inputs
+    let focused = document.activeElement;
+    if (focused && focused != document.body)
+	focused.blur();
+    user_input_dirty_count = 0;
+    repaint();
+    maybe_poll();
+}
+
+function focus_user_input(e) {
+    let elem = e.currentTarget;
+    if (elem.value == "") {
+	user_input_dirty_count ++;
+    }
+}
+
+function blur_user_input(e) {
+    let elem = e.currentTarget;
+    // we reset counter at user action, so need to protect race cond that cause negative
+    if (elem.value == "" && user_input_dirty_count > 0) {
+	user_input_dirty_count --;
+	repaint();
+	maybe_poll();
+    }
+}
+
+function highlight(elem) {
+    elem.classList.add("highlighted-fragment");
+    scroll_to(elem);
+}
+
+function maybe_highlight_child(root) {
+    if (location.hash) {
+	let elem = root.querySelector(location.hash);
+	if (elem)
+	    highlight(elem);
+	return elem;
+    }
+}
+
+function maybe_highlight(elem, id) {
+    if (location.hash && id == location.hash.substring(1)) {
+	highlight(elem);
+	return elem;
+    }
+}
+
+class NullDiv extends HTMLElement {
+    constructor() {
+	super();
+    }
+
+    connectedCallback() {
+	let target = this.getAttribute("target");
+	if (should_extract_template) {
+	    extract_template(this, target);
+	}
+    }
+}
+
+class SpliceDiv extends HTMLElement {
+    constructor() {
+	super();
+    }
+
+    connectedCallback() {
+	let target = this.getAttribute("target");
+	if (should_extract_template) {
+	    extract_template(this, target);
+	} else {
+	    let fragment = dom_fragments.get(target);
+	    if (fragment) {
+		this.appendChild(fragment.cloneNode(true));
+	    }
+	}
+	maybe_highlight(this, target) || maybe_highlight_child(this);
+    }
+}
+
+class ShadowDiv extends HTMLElement {
+    constructor() {
+	super();
+    }
+
+    connectedCallback() {
+	let target = this.getAttribute("target");
+	let shadowRoot = this.shadowRoot;
+	if (should_extract_template) {
+	    extract_template(this, target);
+	} else {
+	    let fragment = dom_fragments.get(target);
+	    if (fragment) {
+		shadowRoot = this.attachShadow({ mode: "open" });
+		shadowRoot.appendChild(fragment.cloneNode(true));
+	    }
+	}
+	maybe_highlight(this, target) || maybe_highlight_child(shadowRoot);
+    }
+}
+
+class UserInput extends HTMLElement {
+    constructor() {
+	super();
+    }
+
+    connectedCallback() {
+	let target = this.nextElementSibling;
+
+	if (target) {
+	    target.addEventListener("focus", focus_user_input);
+	    target.addEventListener("blur", blur_user_input);
+	}
+    }
+}
+
+class CustomAction extends HTMLElement {
+    constructor() {
+	super();
+    }
+
+    connectedCallback() {
+	let parent = this.parentElement;
+
+	switch(parent.tagName) {
+	case "FORM":
+	    parent.addEventListener("submit", perform_actions);
+	    break;
+	default:
+	    parent.addEventListener("click", perform_actions);
+	}
+    }
+
+    perform(stash) {
+	let type = this.getAttribute("type");
+	let key = this.getAttribute("key");
+	let value = this.getAttribute("value");
+	let href = this.getAttribute("href");
+	let src = this.getAttribute("src");
+	let target = this.getAttribute("target");
+	let form, data;
+
+	switch (type) {
+	case "stash":
+	    // stash value to a key for later post
+	    stash.set(key, value);
+	    break;
+	case "get":
+	    // get from href.
+	    get(href, this.parentElement);
+	    break;
+	case "post":
+	    // post from the form data from enclosing form to href
+	    // if href is missing, use the form action if there is a form, or the curent location
+	    form = this.closest("form");
+	    if (form) {
+		href = href || form.getAttribute("action");
+		data = new FormData(form);
+	    } else {
+		data = new FormData();
+	    }
+	    href = href || location;
+	    stash.forEach((v, k) => data.set(k, v));
+	    post(href, data, this.parentElement);
+	    break;
+	case "clear":
+	    dom_fragments.delete(target);
+	    // the effect of next two is a force repaint afterwards
+	    repaint_dirty = true;
+	    user_input_dirty_count = 0;
+	    break;
+	case "reuse":
+	    dom_fragments.set(target, dom_fragments.get(src));
+	    // the effect of next two is a force repaint afterwards
+	    repaint_dirty = true;
+	    user_input_dirty_count = 0;
+	    break;
+	default:
+	    console.error("Unrecognized action type: " + type);
+	}
+	return stash;
+    }
+}
+
+customElements.define("custom-action", CustomAction);
+customElements.define("user-input", UserInput);
+customElements.define("null-div", NullDiv);
+customElements.define("shadow-div", ShadowDiv);
+customElements.define("splice-div", SpliceDiv);
+
+async function cb_request(prev, request, elem) {
+    await prev;
+    elem.setAttribute("disabled", "");
+    const progressBar = document.createElement("div");
+    progressBar.classList.add("progress-bar");
+    document.body.append(progressBar);
+    let response = await fetch(request);
+    if (response.status == 200) {
+	let text = await response.text();
+	let template = document.createElement("template");
+	template.innerHTML = text;
+	add_content(template.content);
+	// will destroy body, se we don't care aabout progress bar and disable element
+	repaint();
+	maybe_poll();
+	return;
+    } else if (response.status == 204) {
+	let redirect_location = response.headers.get("x-redirect-location");
+	if (redirect_location)
+	    location = redirect_location;
+    } else {
+	console.error("Custom request failed");
+    }
+    progressBar.remove();
+    elem.removeAttribute("disabled", "");
+}
+
+function get_request(href) {
+    return new Request(href, {
+	mode: "same-origin",
+	headers: {"x-requested-with": "XMLHttpRequest"},
+	credentials: "same-origin"
+    });
+}
+
+function post_request(href, data) {
+    return new Request(href, {
+	method: "POST",
+	body: data,
+	mode: "same-origin",
+	headers: {"x-requested-with": "XMLHttpRequest"},
+	credentials: "same-origin"
+    });
+}
+
+function get(href, elem) {
+    c2s_promise_top = cb_request(c2s_promise_top, get_request(href), elem);
+}
+
+function post(href, data, elem) {
+    c2s_promise_top = cb_request(c2s_promise_top, post_request(href, data), elem);
+}
+
+async function poll() {
+    polling_in_progress = true;
+    let request = new Request(location, {
+	mode: "same-origin",
+	headers: {"x-requested-with": "XMLHttpRequest", "x-dom-version": dom_version},
+	credentials: "same-origin"
+    });
+    try {
+	let response = await fetch(request);
+	if (response.status == 200) {
+	    dom_version = response.headers.get("x-dom-version") || dom_version;
+	    let text = await response.text();
+	    let template = document.createElement("template");
+	    template.innerHTML = text;
+	    add_content(template.content);
+	    repaint();
+	    polling_in_progress = false;
+	    theater_opened = response.headers.get("x-theater-status") == "open";
+	    maybe_poll();
+	} else {
+	    console.error("Fetch failed with status: " + response.status );
+	    polling_in_progress = false;
+	}
+    } catch (err) {
+	console.error("Fetch failed with error: " + err );
+	polling_in_progress = false;
+    }
+}
+
+function maybe_poll() {
+    if (!polling_in_progress && theater_opened && user_input_dirty_count == 0)
+	poll();
+}
+
+window.addEventListener("hashchange", force_repaint);
+
+document.addEventListener("visibilitychange", (e) => {
+    if (!document.hidden) {
+	// polling was prabably stopped due to previous hide or other things
+	maybe_poll();
+    }
+});
+
+document.addEventListener("DOMContentLoaded", initial_paint);
