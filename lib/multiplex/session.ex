@@ -49,7 +49,17 @@ defmodule Multiplex.Session do
     if NaiveDateTime.diff(now, epoch) < @background_delay do
       {:noreply, %{state | stack: [token | stack]}}
     else
-      Enum.each(queue, fn token -> unless has_key?(token, :user), do: delete(token) end)
+      counter =
+        Enum.reduce(queue, 0, fn token, counter ->
+          if has_key?(token, :user) do
+            counter
+          else
+            delete(token)
+            counter + 1
+          end
+        end)
+
+      Logger.info("Multiplex.Session: #{counter} session key dropped")
       {:noreply, %{state | queue: [token | stack], stack: [], epoch: now}, :hibernate}
     end
   end
