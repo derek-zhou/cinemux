@@ -3,7 +3,7 @@ defmodule Multiplex.Seat do
   I provide functions to manage a seat of a theater
   """
 
-  alias Multiplex.{Html, Session}
+  alias Multiplex.{Html, Session, Theater}
 
   @kept_histories 10
 
@@ -78,41 +78,30 @@ defmodule Multiplex.Seat do
   end
 
   def load_and_update_seat(
-        %__MODULE__{
-          locale: locale,
-          version: seat_version,
-          flashes: flashes
-        } = seat,
-        module,
-        assigns,
-        theater_version
+        %__MODULE__{locale: locale} = seat,
+        %Theater{module: module} = theater
       ) do
-    assigns = build_assigns(assigns, flashes)
+    assigns = build_assigns(theater, seat)
     body = Gettext.with_locale(locale, fn -> module.body(assigns) end)
-    {%{seat | history: [{{theater_version, seat_version}, Html.make_patch(body)}]}, body}
+    {%{seat | history: [{{theater.version, seat.version}, Html.make_patch(body)}]}, body}
   end
 
   def diff_and_update_seat(
-        %__MODULE__{
-          locale: locale,
-          version: seat_version,
-          flashes: flashes,
-          user_version: user_version,
-          history: history
-        } = seat,
-        module,
-        assigns,
-        theater_version
+        %__MODULE__{locale: locale, history: history, user_version: user_version} = seat,
+        %Theater{module: module} = theater
       ) do
-    assigns = build_assigns(assigns, flashes)
+    assigns = build_assigns(theater, seat)
     body = Gettext.with_locale(locale, fn -> module.body(assigns) end)
-    history = push_history(history, {theater_version, seat_version}, Html.make_patch(body))
+    history = push_history(history, {theater.version, seat.version}, Html.make_patch(body))
     diff = diff_history(history, user_version)
     {%{seat | from: nil, history: Enum.take(history, @kept_histories)}, diff}
   end
 
-  defp build_assigns(assigns, flashes) do
-    %{}
+  defp build_assigns(
+         %Theater{assigns: assigns} = theater,
+         %__MODULE__{flashes: flashes} = seat
+       ) do
+    %{__theater: theater, __seat: seat}
     |> merge(assigns)
     |> merge(flashes)
   end

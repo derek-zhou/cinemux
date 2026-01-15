@@ -205,28 +205,20 @@ defmodule Multiplex.Theater do
   def handle_call(
         {:poll, token, user_version},
         from,
-        %__MODULE__{
-          module: module,
-          version: theater_version,
-          assigns: assigns,
-          seats: seats,
-          status: status
-        } = state
+        %__MODULE__{seats: seats} = state
       ) do
     case Map.fetch(seats, token) do
       {:ok, seat} ->
-        %Seat{version: seat_version} =
-          seat = Seat.update(seat, user_version, from)
+        seat = Seat.update(seat, user_version, from)
 
-        case Seat.valid_from(seat, theater_version) do
+        case Seat.valid_from(seat, state.version) do
           nil ->
             {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
 
           _ ->
-            {seat, diff} =
-              Seat.diff_and_update_seat(seat, module, assigns, theater_version)
+            {seat, diff} = Seat.diff_and_update_seat(seat, state)
 
-            {:reply, {:ok, theater_version, seat_version, diff, status},
+            {:reply, {:ok, state.version, seat.version, diff, state.status},
              %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
         end
 
@@ -247,8 +239,7 @@ defmodule Multiplex.Theater do
           status: status
         } = state
       ) do
-    %Seat{flashes: flashes} =
-      seat =
+    seat =
       case Map.fetch(seats, token) do
         {:ok, seat} ->
           Logger.debug("reinitializing seat #{token} for theater #{inspect(module)} #{name}")
@@ -264,23 +255,22 @@ defmodule Multiplex.Theater do
       end
 
     # only run user code when the theater is still open. user code can modify assigns/status
-    {%Seat{version: seat_version} = seat,
-     %__MODULE__{status: status, assigns: assigns, version: theater_version} = state} =
+    {seat, state} =
       case status do
         :open ->
           params
           |> Map.put("action", "load")
-          |> module.handle_post(flashes, assigns)
+          |> module.handle_post(seat.flashes, state.assigns)
           |> handle(seat, state)
 
         _ ->
           {seat, state}
       end
 
-    {seat, body} = Seat.load_and_update_seat(seat, module, assigns, theater_version)
+    {seat, body} = Seat.load_and_update_seat(seat, state)
     Seat.write_back(seat.flashes, module.session_keys(), session, token)
 
-    {:reply, {:ok, theater_version, seat_version, body, status},
+    {:reply, {:ok, state.version, seat.version, body, status},
      %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
   end
 
@@ -360,15 +350,7 @@ defmodule Multiplex.Theater do
     show(%{state | assigns: assigns, version: version + 1})
   end
 
-  defp show_one(
-         %__MODULE__{
-           module: module,
-           assigns: assigns,
-           seats: seats,
-           status: status,
-           version: version
-         } = state
-       ) do
+  defp show_one(%__MODULE__{seats: seats} = state) do
     state = %{state | show_pending?: false}
 
     # this loop will find the first occupied seat, show it, and halt setting show_pending? to true
@@ -376,23 +358,21 @@ defmodule Multiplex.Theater do
     # therefore, we can use this flag to decide whether to cast show message again
     # the loop is decoupled to let other messages in
     Enum.reduce_while(seats, state, fn {token, seat}, state ->
-      case show_and_update_seat(seat, module, assigns, version, status) do
+      case show_and_update_seat(seat, state) do
         false -> {:cont, state}
         seat -> {:halt, %{state | seats: Map.put(seats, token, seat), show_pending?: true}}
       end
     end)
   end
 
-  defp show_and_update_seat(seat, module, assigns, theater_version, status) do
-    case Seat.valid_from(seat, theater_version) do
+  defp show_and_update_seat(seat, theater) do
+    case Seat.valid_from(seat, theater.version) do
       nil ->
         false
 
       from ->
-        {%Seat{version: seat_version} = seat, diff} =
-          Seat.diff_and_update_seat(seat, module, assigns, theater_version)
-
-        GenServer.reply(from, {:ok, theater_version, seat_version, diff, status})
+        {seat, diff} = Seat.diff_and_update_seat(seat, theater)
+        GenServer.reply(from, {:ok, theater.version, seat.version, diff, theater.status})
         seat
     end
   end
