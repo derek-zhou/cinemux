@@ -35,11 +35,6 @@ defmodule Multiplex.Theater do
         }
 
   @doc """
-  boot the specific theater with an argument, return {:ok, pid, name} or {:error, reason}
-  """
-  @callback boot(arg :: term) :: {:ok, pid, String.t()} | {:error, term}
-
-  @doc """
   start the specific theater with a name only, return {:ok, pid} or {:error, reason}
   the theater callback module should have some way to lookup augument itself, such via db
   If it cannot, return {:error reason}
@@ -49,7 +44,7 @@ defmodule Multiplex.Theater do
   @doc """
   init the specific theater, return an user theater state to be used as assigns or error
   """
-  @callback init(arg :: term) :: {:ok, term} | {:error, term}
+  @callback init(arg :: term, name :: String.t()) :: {:ok, term} | {:error, term}
 
   @doc """
   check the connecting client with static information and render the specific theater head
@@ -159,7 +154,7 @@ defmodule Multiplex.Theater do
     Process.flag(:trap_exit, true)
     state = %__MODULE__{module: module, name: name}
 
-    case module.init(arg) do
+    case module.init(arg, name) do
       {:error, reason} -> {:error, reason}
       {:ok, assigns} -> {:ok, %{state | assigns: assigns}, @running_timeout}
     end

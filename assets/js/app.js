@@ -235,6 +235,18 @@ class UserInput extends HTMLElement {
     }
 }
 
+class LocalDate extends HTMLElement {
+    constructor() {
+	super();
+    }
+
+    connectedCallback() {
+	let date = new Date(this.textContent);
+	if (date)
+	    this.textContent = date.toLocaleString();
+    }
+}
+
 class CustomAction extends HTMLElement {
     constructor() {
 	super();
@@ -303,6 +315,7 @@ class CustomAction extends HTMLElement {
     }
 }
 
+customElements.define("local-date", LocalDate);
 customElements.define("custom-action", CustomAction);
 customElements.define("user-input", UserInput);
 customElements.define("null-div", NullDiv);
