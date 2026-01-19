@@ -57,8 +57,11 @@ function clone_node(node) {
     if (node instanceof HTMLElement) {
 	// we cannot rely on custom element's class name here. may not be connected
 	switch(node.tagName) {
-	case "NULL-DIV":
-	    // null div should not be included in the clone
+	case "DEFAULT-DIV":
+	    // default div should be unboxed
+	    return clone_content(node);
+	case "BACKUP-DIV":
+	    // backup div should not be included in the clone
 	    return null;
 	case "SPLICE-DIV":
 	    // splice div should be shallow
@@ -167,7 +170,20 @@ function maybe_highlight(elem, id) {
     }
 }
 
-class NullDiv extends HTMLElement {
+class DefaultDiv extends HTMLElement {
+    constructor() {
+	super();
+    }
+
+    connectedCallback() {
+	let target = this.getAttribute("target");
+	if (should_extract_template) {
+	    extract_template(this, target);
+	}
+    }
+}
+
+class BackupDiv extends HTMLElement {
     constructor() {
 	super();
     }
@@ -318,7 +334,8 @@ class CustomAction extends HTMLElement {
 customElements.define("local-date", LocalDate);
 customElements.define("custom-action", CustomAction);
 customElements.define("user-input", UserInput);
-customElements.define("null-div", NullDiv);
+customElements.define("default-div", DefaultDiv);
+customElements.define("backup-div", BackupDiv);
 customElements.define("shadow-div", ShadowDiv);
 customElements.define("splice-div", SpliceDiv);
 
