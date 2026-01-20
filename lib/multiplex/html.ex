@@ -105,15 +105,17 @@ defmodule Multiplex.Html do
 
   defp item_to_data(str, list) when is_binary(str), do: {str, list}
 
-  defp item_to_data({:"null-div", content, [target: id]}, list) do
+  defp item_to_data({:"backup-div", content, [id: id]}, list) do
     {"", add_ast(list, content, id)}
   end
 
-  defp item_to_data({:"splice-div", content, [{:target, id} | _] = attrs}, list) do
+  defp item_to_data({:"splice-div", content, attrs}, list) do
+    id = Keyword.get(attrs, :id) || Keyword.get(attrs, :target)
     {one_node(:"splice-div", attrs), add_ast(list, content, id)}
   end
 
-  defp item_to_data({:"shadow-div", content, [{:target, id} | _] = attrs}, list) do
+  defp item_to_data({:"shadow-div", content, attrs}, list) do
+    id = Keyword.get(attrs, :id) || Keyword.get(attrs, :target)
     {one_node(:"shadow-div", attrs), add_ast(list, content, id)}
   end
 

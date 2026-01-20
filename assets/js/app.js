@@ -25,7 +25,8 @@ function add_content(content) {
 }
 
 function initial_paint() {
-    extract_template(document.body, "_");
+    let frag = extract_template(document.body);
+    dom_fragments.set("_", frag);
     // extract is one time only
     should_extract_template = false;
     dom_version = meta_get("x-dom-version") || dom_version;
@@ -33,10 +34,9 @@ function initial_paint() {
     maybe_poll();
 }
 
-function extract_template(elem, target) {
+function extract_template(elem) {
     let container = elem.shadowRoot || elem;
-    let frag = clone_content(container);
-    dom_fragments.set(target, frag);
+    return clone_content(container);
 }
 
 function clone_content(container) {
@@ -57,9 +57,6 @@ function clone_node(node) {
     if (node instanceof HTMLElement) {
 	// we cannot rely on custom element's class name here. may not be connected
 	switch(node.tagName) {
-	case "DEFAULT-DIV":
-	    // default div should be unboxed
-	    return clone_content(node);
 	case "BACKUP-DIV":
 	    // backup div should not be included in the clone
 	    return null;
@@ -82,6 +79,16 @@ function meta_get(name) {
     let meta = document.head.querySelector('meta[name="' + name + '"]');
     if (meta)
 	return meta.content;
+    else
+	return null;
+}
+
+function get_template(id, backup) {
+    let fragment = dom_fragments.get(id);
+    if (fragment)
+	return fragment;
+    else if (backup)
+	return dom_fragments.get(backup);
     else
 	return null;
 }
@@ -170,28 +177,16 @@ function maybe_highlight(elem, id) {
     }
 }
 
-class DefaultDiv extends HTMLElement {
-    constructor() {
-	super();
-    }
-
-    connectedCallback() {
-	let target = this.getAttribute("target");
-	if (should_extract_template) {
-	    extract_template(this, target);
-	}
-    }
-}
-
 class BackupDiv extends HTMLElement {
     constructor() {
 	super();
     }
 
     connectedCallback() {
-	let target = this.getAttribute("target");
+	let id = this.getAttribute("id");
 	if (should_extract_template) {
-	    extract_template(this, target);
+	    let frag = extract_template(this);
+	    dom_fragments.set(id, frag);
 	}
     }
 }
@@ -203,10 +198,12 @@ class SpliceDiv extends HTMLElement {
 
     connectedCallback() {
 	let target = this.getAttribute("target");
+	let id = this.getAttribute("id");
 	if (should_extract_template) {
-	    extract_template(this, target);
+	    let frag = extract_template(this);
+	    dom_fragments.set(id || target, frag);
 	} else {
-	    let fragment = dom_fragments.get(target);
+	    let fragment = get_template(target, id);
 	    if (fragment) {
 		this.appendChild(fragment.cloneNode(true));
 	    }
@@ -222,11 +219,13 @@ class ShadowDiv extends HTMLElement {
 
     connectedCallback() {
 	let target = this.getAttribute("target");
+	let id = this.getAttribute("id");
 	let shadowRoot = this.shadowRoot;
 	if (should_extract_template) {
-	    extract_template(this, target);
+	    let frag = extract_template(this);
+	    dom_fragments.set(id || target, frag);
 	} else {
-	    let fragment = dom_fragments.get(target);
+	    let fragment = get_template(target, id);
 	    if (fragment) {
 		shadowRoot = this.attachShadow({ mode: "open" });
 		shadowRoot.appendChild(fragment.cloneNode(true));
@@ -312,14 +311,17 @@ class CustomAction extends HTMLElement {
 	    stash.forEach((v, k) => data.set(k, v));
 	    post(href, data, this.parentElement);
 	    break;
-	case "clear":
-	    dom_fragments.delete(target);
-	    // the effect of next two is a force repaint afterwards
-	    repaint_dirty = true;
-	    user_input_dirty_count = 0;
-	    break;
 	case "reuse":
-	    dom_fragments.set(target, dom_fragments.get(src));
+	    if (src) {
+		data = dom_fragments.get(src);
+		if (data) {
+		    dom_fragments.set(target, data);
+		} else {
+		    dom_fragments.delete(target);
+		}
+	    } else {
+		dom_fragments.delete(target);
+	    }
 	    // the effect of next two is a force repaint afterwards
 	    repaint_dirty = true;
 	    user_input_dirty_count = 0;
@@ -334,7 +336,6 @@ class CustomAction extends HTMLElement {
 customElements.define("local-date", LocalDate);
 customElements.define("custom-action", CustomAction);
 customElements.define("user-input", UserInput);
-customElements.define("default-div", DefaultDiv);
 customElements.define("backup-div", BackupDiv);
 customElements.define("shadow-div", ShadowDiv);
 customElements.define("splice-div", SpliceDiv);
