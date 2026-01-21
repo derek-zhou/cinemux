@@ -198,27 +198,25 @@ defmodule Multiplex.Theater do
 
   @impl true
   def handle_call(
-        {:poll, token, user_version},
+        {:poll, token, session, locale, user_version},
         from,
-        %__MODULE__{seats: seats} = state
+        %__MODULE__{module: module, assigns: assigns, seats: seats} = state
       ) do
-    case Map.fetch(seats, token) do
-      {:ok, seat} ->
-        seat = Seat.update(seat, user_version, from)
+    seat =
+      case Map.fetch(seats, token) do
+        {:ok, seat} -> Seat.update(seat, user_version, from)
+        :error -> module |> new_seat(assigns, session, locale) |> Seat.update(user_version, from)
+      end
 
-        case Seat.valid_from(seat, state.version) do
-          nil ->
-            {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
+    case Seat.valid_from(seat, state.version) do
+      nil ->
+        {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
 
-          _ ->
-            {seat, diff} = Seat.diff_and_update_seat(seat, state)
+      _ ->
+        {seat, diff} = Seat.diff_and_update_seat(seat, state)
 
-            {:reply, {:ok, state.version, seat.version, diff, state.status},
-             %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
-        end
-
-      :error ->
-        {:reply, {:error, :conflict}, timeout(state)}
+        {:reply, {:ok, state.version, seat.version, diff, state.status},
+         %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
     end
   end
 
@@ -228,7 +226,6 @@ defmodule Multiplex.Theater do
         _from,
         %__MODULE__{
           module: module,
-          name: name,
           assigns: assigns,
           seats: seats,
           status: status
@@ -236,17 +233,8 @@ defmodule Multiplex.Theater do
       ) do
     seat =
       case Map.fetch(seats, token) do
-        {:ok, seat} ->
-          Logger.debug("reinitializing seat #{token} for theater #{inspect(module)} #{name}")
-          Seat.terminate(seat)
-          Seat.init(seat.flashes, module.session_keys(), session, locale)
-
-        :error ->
-          Logger.debug("initializing seat #{token} for theater #{inspect(module)} #{name}")
-
-          assigns
-          |> module.init_flashes()
-          |> Seat.init(module.session_keys(), session, locale)
+        {:ok, seat} -> reuse_seat(seat, module, session, locale)
+        :error -> new_seat(module, assigns, session, locale)
       end
 
     # only run user code when the theater is still open. user code can modify assigns/status
@@ -277,7 +265,7 @@ defmodule Multiplex.Theater do
 
   @impl true
   def handle_cast(
-        {:post, token, session, params},
+        {:post, token, session, params, locale},
         %__MODULE__{
           status: :open,
           module: module,
@@ -285,22 +273,21 @@ defmodule Multiplex.Theater do
           seats: seats
         } = state
       ) do
-    case Map.fetch(seats, token) do
-      :error ->
-        Logger.warning("Ignoring post from unknown seat #{token}")
-        {:noreply, state, @running_timeout}
+    seat =
+      case Map.fetch(seats, token) do
+        {:ok, seat} -> seat
+        :error -> new_seat(module, assigns, session, locale)
+      end
 
-      {:ok, %Seat{flashes: flashes} = seat} ->
-        %Seat{flashes: flashes} = seat = Seat.flash(seat, module.reset_flashes(flashes))
+    %Seat{flashes: flashes} = seat = Seat.flash(seat, module.reset_flashes(seat.flashes))
 
-        {seat, state} =
-          params
-          |> module.handle_post(flashes, assigns)
-          |> handle(seat, state)
+    {seat, state} =
+      params
+      |> module.handle_post(flashes, assigns)
+      |> handle(seat, state)
 
-        Seat.write_back(seat.flashes, module.session_keys(), session, token)
-        {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
-    end
+    Seat.write_back(seat.flashes, module.session_keys(), session, token)
+    {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
   end
 
   @impl true
@@ -374,4 +361,15 @@ defmodule Multiplex.Theater do
 
   defp timeout(%__MODULE__{status: :open}), do: @running_timeout
   defp timeout(_), do: @idle_timeout
+
+  defp new_seat(module, assigns, session, locale) do
+    assigns
+    |> module.init_flashes()
+    |> Seat.init(module.session_keys(), session, locale)
+  end
+
+  defp reuse_seat(seat, module, session, locale) do
+    Seat.terminate(seat)
+    Seat.init(seat.flashes, module.session_keys(), session, locale)
+  end
 end

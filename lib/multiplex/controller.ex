@@ -1,6 +1,6 @@
 defmodule Multiplex.Controller do
   import Plug.Conn
-  alias Multiplex.{Html, Theater, Theaters}
+  alias Multiplex.{Html, Theater}
 
   def call(
         %Plug.Conn{
@@ -36,17 +36,20 @@ defmodule Multiplex.Controller do
         %Plug.Conn{
           private: %{
             theater_session_token: token,
-            theater_access_type: :polling
+            theater_access_type: :polling,
+            plug_session: session
           },
           params: %{"name" => name}
         } = conn,
         module
       ) do
+    locale = Gettext.get_locale()
+
     try do
       with {:ok, version} <- get_dom_version(conn),
            {:ok, pid} <- Theater.start(module, name),
            {:ok, major, minor, data, status} <-
-             GenServer.call(pid, {:poll, token, version}, :infinity) do
+             GenServer.call(pid, {:poll, token, session, locale, version}, :infinity) do
         conn
         |> put_resp_header("x-dom-version", "#{major}.#{minor}")
         |> put_resp_header("x-theater-status", to_string(status))
@@ -74,15 +77,21 @@ defmodule Multiplex.Controller do
         } = conn,
         module
       ) do
-    with {:ok, pid} <- Theater.start(module, name) do
-      GenServer.cast(pid, {:post, token, session, params})
-      send_resp(conn, :no_content, "")
-    else
-      {:error, :conflict} -> flash_error(conn, module, :conflict)
-      {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
-      {:error, :not_found} -> flash_error(conn, module, :not_found)
-      {:error, reason} -> flash_error(conn, module, :bad_request, inspect(reason))
-      _ -> flash_error(conn, module, :internal_server_error)
+    locale = Gettext.get_locale()
+
+    try do
+      with {:ok, pid} <- Theater.start(module, name) do
+        GenServer.cast(pid, {:post, token, session, params, locale})
+        send_resp(conn, :no_content, "")
+      else
+        {:error, :conflict} -> flash_error(conn, module, :conflict)
+        {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
+        {:error, :not_found} -> flash_error(conn, module, :not_found)
+        {:error, reason} -> flash_error(conn, module, :bad_request, inspect(reason))
+        _ -> flash_error(conn, module, :internal_server_error)
+      end
+    catch
+      :exit, _ -> flash_error(conn, module, :request_timeout)
     end
   end
 
