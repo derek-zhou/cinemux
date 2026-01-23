@@ -47,6 +47,11 @@ defmodule Multiplex.Theater do
   @callback init(arg :: term, name :: String.t()) :: {:ok, term} | {:error, term}
 
   @doc """
+  terminate the specific theater, do all clean up for assigns.
+  """
+  @callback terminate(assigns :: term) :: :ok
+
+  @doc """
   check the connecting client with static information and render the specific theater head
   return {:ok, head} or {:error, reason}
   """
@@ -161,11 +166,13 @@ defmodule Multiplex.Theater do
   end
 
   @impl true
-  def terminate(_reason, %__MODULE__{module: module, name: name, seats: seats}) do
+  def terminate(_reason, %__MODULE__{module: module, name: name, seats: seats, assigns: assigns}) do
     Enum.each(seats, fn {token, seat} ->
       Logger.debug("terminating seat #{token} for theater #{inspect(module)} #{name}")
       Seat.terminate(seat)
     end)
+
+    module.terminate(assigns)
   end
 
   @impl true
