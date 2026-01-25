@@ -52,16 +52,21 @@ defmodule Multiplex.Theater do
   @callback terminate(assigns :: term) :: :ok
 
   @doc """
-  check the connecting client with static information and render the specific theater head
-  return {:ok, head} or {:error, reason}
+  check the connecting client with static information and return :ok or {:error, reason}
   """
-  @callback preflight(params :: map, session :: map) :: {:ok, term} | {:error, term}
+  @callback preflight(name :: String.t(), session :: map) :: :ok | {:error, term}
 
   @doc """
   render the specific theater body with assigns, return an HTML ast
   body is used in both initial rendering and incremental rendering with change tracking
   """
   @callback body(assigns :: map) :: term
+
+  @doc """
+  render the specific theater head with assigns, return an HTML ast
+  it is called only once in load
+  """
+  @callback head(assigns :: map) :: term
 
   @doc """
   send the error status and message as a page
@@ -152,7 +157,7 @@ defmodule Multiplex.Theater do
     )
   end
 
-  def preflight(module, params, session), do: module.preflight(params, session)
+  def preflight(module, name, session), do: module.preflight(name, session)
 
   @impl true
   def init({module, name, arg}) do
@@ -257,10 +262,10 @@ defmodule Multiplex.Theater do
           {seat, state}
       end
 
-    {seat, body} = Seat.load_and_update_seat(seat, state)
+    {seat, head, body} = Seat.load_and_update_seat(seat, state)
     Seat.write_back(seat.flashes, module.session_keys(), session, token)
 
-    {:reply, {:ok, state.version, seat.version, body, status},
+    {:reply, {:ok, state.version, seat.version, head, body, status},
      %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
   end
 

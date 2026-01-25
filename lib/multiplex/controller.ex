@@ -16,9 +16,9 @@ defmodule Multiplex.Controller do
     locale = Gettext.get_locale()
 
     try do
-      with {:ok, head} <- Theater.preflight(module, params, session),
+      with :ok <- Theater.preflight(module, name, session),
            {:ok, pid} <- Theater.start(module, name),
-           {:ok, major, minor, body, status} <-
+           {:ok, major, minor, head, body, status} <-
              GenServer.call(pid, {:load, token, session, params, locale}) do
         html(conn, wrap(head, body, major, minor, status))
       else
@@ -47,6 +47,7 @@ defmodule Multiplex.Controller do
 
     try do
       with {:ok, version} <- get_dom_version(conn),
+           :ok <- Theater.preflight(module, name, session),
            {:ok, pid} <- Theater.start(module, name),
            {:ok, major, minor, data, status} <-
              GenServer.call(pid, {:poll, token, session, locale, version}, :infinity) do
@@ -55,6 +56,7 @@ defmodule Multiplex.Controller do
         |> put_resp_header("x-theater-status", to_string(status))
         |> patch_html(data)
       else
+        {:error, :unauthorized} -> flash_error(conn, module, :unauthorized)
         {:error, :conflict} -> flash_error(conn, module, :conflict)
         {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
         {:error, :not_found} -> flash_error(conn, module, :not_found)
@@ -80,10 +82,12 @@ defmodule Multiplex.Controller do
     locale = Gettext.get_locale()
 
     try do
-      with {:ok, pid} <- Theater.start(module, name) do
+      with :ok <- Theater.preflight(module, name, session),
+           {:ok, pid} <- Theater.start(module, name) do
         GenServer.cast(pid, {:post, token, session, params, locale})
         send_resp(conn, :no_content, "")
       else
+        {:error, :unauthorized} -> flash_error(conn, module, :unauthorized)
         {:error, :conflict} -> flash_error(conn, module, :conflict)
         {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
         {:error, :not_found} -> flash_error(conn, module, :not_found)

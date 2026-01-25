@@ -83,7 +83,8 @@ defmodule Multiplex.Seat do
       ) do
     assigns = build_assigns(theater, seat)
     body = Gettext.with_locale(locale, fn -> module.body(assigns) end)
-    {%{seat | history: [{{theater.version, seat.version}, Html.make_patch(body)}]}, body}
+    head = Gettext.with_locale(locale, fn -> module.head(assigns) end)
+    {%{seat | history: [{{theater.version, seat.version}, Html.make_patch(body)}]}, head, body}
   end
 
   def diff_and_update_seat(
