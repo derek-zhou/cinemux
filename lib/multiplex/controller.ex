@@ -9,14 +9,15 @@ defmodule Multiplex.Controller do
             theater_access_type: :load,
             plug_session: session
           },
-          params: %{"name" => name} = params
+          path_info: path_info,
+          params: params
         } = conn,
         module
       ) do
     locale = Gettext.get_locale()
 
     try do
-      with {:ok, pid} <- Theater.join(module, name, session),
+      with {:ok, pid} <- Theater.join(module, path_info, session),
            {:ok, major, minor, head, body, status} <-
              GenServer.call(pid, {:load, token, session, params, locale}) do
         html(conn, wrap(head, body, major, minor, status))
@@ -38,7 +39,7 @@ defmodule Multiplex.Controller do
             theater_access_type: :polling,
             plug_session: session
           },
-          params: %{"name" => name}
+          path_info: path_info
         } = conn,
         module
       ) do
@@ -46,7 +47,7 @@ defmodule Multiplex.Controller do
 
     try do
       with {:ok, version} <- get_dom_version(conn),
-           {:ok, pid} <- Theater.join(module, name, session),
+           {:ok, pid} <- Theater.join(module, path_info, session),
            {:ok, major, minor, data, status} <-
              GenServer.call(pid, {:poll, token, session, locale, version}, :infinity) do
         conn
@@ -73,14 +74,15 @@ defmodule Multiplex.Controller do
             theater_access_type: :action,
             plug_session: session
           },
-          params: %{"name" => name} = params
+          path_info: path_info,
+          params: params
         } = conn,
         module
       ) do
     locale = Gettext.get_locale()
 
     try do
-      with {:ok, pid} <- Theater.join(module, name, session) do
+      with {:ok, pid} <- Theater.join(module, path_info, session) do
         GenServer.cast(pid, {:post, token, session, params, locale})
         send_resp(conn, :no_content, "")
       else

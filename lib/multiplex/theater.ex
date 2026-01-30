@@ -12,7 +12,6 @@ defmodule Multiplex.Theater do
   use GenServer, restart: :transient
 
   defstruct module: nil,
-            name: nil,
             # current version of the state
             version: 0,
             status: :open,
@@ -26,7 +25,6 @@ defmodule Multiplex.Theater do
 
   @type t :: %Theater{
           module: module,
-          name: term,
           version: integer,
           status: atom,
           show_pending?: boolean,
@@ -35,16 +33,17 @@ defmodule Multiplex.Theater do
         }
 
   @doc """
-  start the specific theater with a name only, return {:ok, pid} or {:error, reason}
+  start the specific theater with a path_info (list of path segments) only,
+  return {:ok, pid} or {:error, reason}
   the theater callback module should have some way to lookup augument itself, such via db
   If it cannot, return {:error reason}
   """
-  @callback start(name :: String.t()) :: {:ok, pid} | {:error, term}
+  @callback start(path_info :: list) :: {:ok, pid} | {:error, term}
 
   @doc """
   init the specific theater, return an user theater state to be used as assigns or error
   """
-  @callback init(arg :: term, name :: String.t()) :: {:ok, term} | {:error, term}
+  @callback init(arg :: term) :: {:ok, term} | {:error, term}
 
   @doc """
   terminate the specific theater, do all clean up for assigns.
@@ -54,7 +53,7 @@ defmodule Multiplex.Theater do
   @doc """
   check the connecting client with static information and return :ok or {:error, reason}
   """
-  @callback preflight(name :: String.t(), session :: map) :: :ok | {:error, term}
+  @callback preflight(path_info :: list, session :: map) :: :ok | {:error, term}
 
   @doc """
   render the specific theater body with assigns, return an HTML ast
@@ -79,6 +78,11 @@ defmodule Multiplex.Theater do
   """
   @callback flash_error(conn :: Plug.Conn.t(), status :: atom, message :: String.t()) ::
               Plug.Conn.t()
+
+  @doc """
+  print a text representation of the theater
+  """
+  @callback label(assigns :: term) :: String.t()
 
   @doc """
   Invoked to handle exit messages.
@@ -121,12 +125,17 @@ defmodule Multiplex.Theater do
   @doc """
   attempt to join a theater in session or start the theater on demand
   """
-  def join(module, name, session) do
-    case module.preflight(name, session) do
+  def join(module, path_info, session) do
+    path =
+      path_info
+      |> Enum.map(&["/", &1])
+      |> Enum.join()
+
+    case module.preflight(path_info, session) do
       :ok ->
-        case Registry.lookup(Theaters, {module, name}) do
+        case Registry.lookup(Theaters, path) do
           [{pid, _}] -> {:ok, pid}
-          _ -> module.start(name)
+          _ -> module.start(path_info)
         end
 
       {:error, reason} ->
@@ -137,10 +146,10 @@ defmodule Multiplex.Theater do
   @doc """
   start the theater
   """
-  def start(module, name, arg) do
+  def start(module, path, arg) do
     case DynamicSupervisor.start_child(
            TheaterSupervisor,
-           {__MODULE__, %{module: module, name: name, arg: arg}}
+           {__MODULE__, %{module: module, path: path, arg: arg}}
          ) do
       {:ok, pid} -> {:ok, pid}
       :ignore -> {:error, "Ignored"}
@@ -151,42 +160,35 @@ defmodule Multiplex.Theater do
 
   def child_spec(args) do
     %{
-      id: {args[:module], args[:name]},
+      id: args[:path],
       start: {__MODULE__, :start_link, [args]},
       restart: :transient
     }
   end
 
-  def start_link(%{module: module, name: name, arg: arg}) do
-    GenServer.start_link(__MODULE__, {module, name, arg},
-      name: {:via, Registry, {Theaters, {module, name}}}
-    )
+  def start_link(%{module: module, path: path, arg: arg}) do
+    GenServer.start_link(__MODULE__, {module, arg}, name: {:via, Registry, {Theaters, path}})
   end
 
   @impl true
-  def init({module, name, arg}) do
+  def init({module, arg}) do
     Process.flag(:trap_exit, true)
-    state = %__MODULE__{module: module, name: name}
 
-    case module.init(arg, name) do
+    case module.init(arg) do
       {:error, reason} -> {:error, reason}
-      {:ok, assigns} -> {:ok, %{state | assigns: assigns}, @running_timeout}
+      {:ok, assigns} -> {:ok, %__MODULE__{module: module, assigns: assigns}, @running_timeout}
     end
   end
 
   @impl true
-  def terminate(_reason, %__MODULE__{module: module, name: name, seats: seats, assigns: assigns}) do
-    Enum.each(seats, fn {token, seat} ->
-      Logger.debug("terminating seat #{token} for theater #{inspect(module)} #{name}")
-      Seat.terminate(seat)
-    end)
-
+  def terminate(_reason, %__MODULE__{module: module, seats: seats, assigns: assigns}) do
+    Enum.each(seats, fn {_token, seat} -> Seat.terminate(seat) end)
     module.terminate(assigns)
   end
 
   @impl true
-  def handle_info(:timeout, %__MODULE__{module: module, name: name} = state) do
-    Logger.info("Theater #{inspect(module)} #{name} closing")
+  def handle_info(:timeout, %__MODULE__{module: module, assigns: assigns} = state) do
+    Logger.info("Theater #{inspect(module)} #{module.label(assigns)} closing")
     {:stop, :normal, state}
   end
 
