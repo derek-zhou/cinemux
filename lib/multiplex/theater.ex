@@ -80,11 +80,6 @@ defmodule Multiplex.Theater do
               Plug.Conn.t()
 
   @doc """
-  print a text representation of the theater
-  """
-  @callback label(assigns :: term) :: String.t()
-
-  @doc """
   Invoked to handle exit messages.
   return new_assigns or {new_assigns, new_status}, new_assigns could be :unchanged
   """
@@ -188,7 +183,7 @@ defmodule Multiplex.Theater do
 
   @impl true
   def handle_info(:timeout, %__MODULE__{module: module, assigns: assigns} = state) do
-    Logger.info("Theater #{inspect(module)} #{module.label(assigns)} closing")
+    Logger.info("Theater #{inspect(module)} #{assigns} closing")
     {:stop, :normal, state}
   end
 
