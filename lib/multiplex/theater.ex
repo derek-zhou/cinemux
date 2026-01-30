@@ -119,12 +119,18 @@ defmodule Multiplex.Theater do
   @callback session_keys() :: list
 
   @doc """
-  start the theater on demand
+  attempt to join a theater in session or start the theater on demand
   """
-  def start(module, name) do
-    case Registry.lookup(Theaters, {module, name}) do
-      [{pid, _}] -> {:ok, pid}
-      _ -> module.start(name)
+  def join(module, name, session) do
+    case module.preflight(name, session) do
+      :ok ->
+        case Registry.lookup(Theaters, {module, name}) do
+          [{pid, _}] -> {:ok, pid}
+          _ -> module.start(name)
+        end
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -156,8 +162,6 @@ defmodule Multiplex.Theater do
       name: {:via, Registry, {Theaters, {module, name}}}
     )
   end
-
-  def preflight(module, name, session), do: module.preflight(name, session)
 
   @impl true
   def init({module, name, arg}) do
@@ -380,8 +384,16 @@ defmodule Multiplex.Theater do
     |> Seat.init(module.session_keys(), session, locale)
   end
 
-  defp reuse_seat(seat, module, session, locale) do
+  defp reuse_seat(%Seat{flashes: flashes} = seat, module, session, locale) do
     Seat.terminate(seat)
-    Seat.init(seat.flashes, module.session_keys(), session, locale)
+
+    # reused seat need reseting flashes
+    flashes =
+      case module.reset_flashes(flashes) do
+        :unchanged -> flashes
+        new_flashes -> new_flashes
+      end
+
+    Seat.init(flashes, module.session_keys(), session, locale)
   end
 end
