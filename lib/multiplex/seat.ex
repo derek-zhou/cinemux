@@ -3,7 +3,7 @@ defmodule Multiplex.Seat do
   I provide functions to manage a seat of a theater
   """
 
-  alias Multiplex.{Html, Session, Theater}
+  alias Multiplex.{Html, Session, Theater, Seat}
 
   @kept_histories 10
 
@@ -22,6 +22,15 @@ defmodule Multiplex.Seat do
     # previous ones are diffs
     history: []
   ]
+
+  @type t :: %Seat{
+          from: pid,
+          locale: String.t(),
+          flashes: term,
+          version: integer,
+          user_version: {integer, integer},
+          history: list
+        }
 
   def update(%__MODULE__{from: nil} = seat, version, from) do
     %{seat | from: from, user_version: version}
