@@ -370,6 +370,7 @@ async function cb_request(prev, request, elem) {
 function get_request(href) {
     return new Request(href, {
 	mode: "same-origin",
+	cache: "no-store",
 	headers: {"x-requested-with": "XMLHttpRequest"},
 	credentials: "same-origin"
     });
@@ -380,6 +381,7 @@ function post_request(href, data) {
 	method: "POST",
 	body: data,
 	mode: "same-origin",
+	cache: "no-store",
 	headers: {"x-requested-with": "XMLHttpRequest"},
 	credentials: "same-origin"
     });
@@ -397,6 +399,7 @@ async function poll() {
     polling_in_progress = true;
     let request = new Request(location, {
 	mode: "same-origin",
+	cache: "no-store",
 	headers: {"x-requested-with": "XMLHttpRequest", "x-dom-version": dom_version},
 	credentials: "same-origin"
     });
