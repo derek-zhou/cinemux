@@ -56,13 +56,6 @@ defmodule Multiplex.Html do
   @doc ~S"""
   hide host to avoid FOUC
   """
-  def shadow_style(style) do
-    [{:style, ":host {visibility: hidden;}"}, style(style)]
-  end
-
-  @doc ~S"""
-  hide host to avoid FOUC
-  """
   def shadow_styles(styles) do
     [{:style, ":host {visibility: hidden;}"} | Enum.map(styles, &style/1)]
   end

@@ -139,23 +139,6 @@ function perform_actions(e) {
     maybe_poll();
 }
 
-function focus_user_input(e) {
-    let elem = e.currentTarget;
-    if (elem.value == "") {
-	user_input_dirty_count ++;
-    }
-}
-
-function blur_user_input(e) {
-    let elem = e.currentTarget;
-    // we reset counter at user action, so need to protect race cond that cause negative
-    if (elem.value == "" && user_input_dirty_count > 0) {
-	user_input_dirty_count --;
-	repaint();
-	maybe_poll();
-    }
-}
-
 function highlight(elem) {
     elem.classList.add("highlighted-fragment");
     scroll_to(elem);
@@ -235,21 +218,6 @@ class ShadowDiv extends HTMLElement {
     }
 }
 
-class UserInput extends HTMLElement {
-    constructor() {
-	super();
-    }
-
-    connectedCallback() {
-	let target = this.nextElementSibling;
-
-	if (target) {
-	    target.addEventListener("focus", focus_user_input);
-	    target.addEventListener("blur", blur_user_input);
-	}
-    }
-}
-
 class LocalDate extends HTMLElement {
     constructor() {
 	super();
@@ -259,6 +227,41 @@ class LocalDate extends HTMLElement {
 	let date = new Date(this.textContent);
 	if (date)
 	    this.textContent = date.toLocaleString();
+    }
+}
+
+class CustomInput extends HTMLElement {
+    initial_value = "";
+
+    constructor() {
+	super();
+    }
+
+    connectedCallback() {
+	let target = this.previousElementSibling;
+	this.initial_value = target.getAttribute("value");
+	target.addEventListener("focus", this);
+	target.addEventListener("blur", this);
+    }
+
+    handleEvent(e) {
+	let elem = e.currentTarget;
+
+	switch (e.type) {
+	case "focus":
+	    if (elem.value == this.initial_value) {
+		user_input_dirty_count ++;
+	    }
+	    break;
+	case "blur":
+	    // we reset counter at user action, so need to protect race cond that cause negative
+	    if (elem.value == this.initial_value && user_input_dirty_count > 0) {
+		user_input_dirty_count --;
+		repaint();
+		maybe_poll();
+	    }
+	    break;
+	}
     }
 }
 
@@ -335,7 +338,7 @@ class CustomAction extends HTMLElement {
 
 customElements.define("local-date", LocalDate);
 customElements.define("custom-action", CustomAction);
-customElements.define("user-input", UserInput);
+customElements.define("custom-input", CustomInput);
 customElements.define("backup-div", BackupDiv);
 customElements.define("shadow-div", ShadowDiv);
 customElements.define("splice-div", SpliceDiv);
