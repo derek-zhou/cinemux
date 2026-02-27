@@ -105,7 +105,7 @@ defmodule Multiplex.Theater do
   @doc """
   Invoked to generate a black flash storage from the theater assigns
   """
-  @callback init_flashes(theater :: t()) :: term
+  @callback init_flashes(theater :: t(), params :: map) :: term
 
   @doc """
   Invoked before handle_post to clean up the flashes.
@@ -237,29 +237,11 @@ defmodule Multiplex.Theater do
   def handle_call(
         {:load, token, session, params, locale},
         _from,
-        %__MODULE__{module: module, seats: seats, status: status} = state
+        %__MODULE__{seats: seats, status: status} = state
       ) do
-    seat =
-      case Map.fetch(seats, token) do
-        {:ok, seat} -> reuse_seat(seat, module, session, locale)
-        :error -> new_seat(state, session, locale)
-      end
-
-    # only run user code when the theater is still open. user code can modify assigns/status
-    {seat, state} =
-      case status do
-        :open ->
-          params
-          |> Map.put("action", "load")
-          |> module.handle_post(seat, state)
-          |> handle(seat, state)
-
-        _ ->
-          {seat, state}
-      end
-
+    seats |> Map.get(token) |> Seat.terminate()
+    seat = new_seat(state, session, locale, params)
     {seat, head, body} = Seat.load_and_update_seat(seat, state)
-    Seat.write_back(seat.flashes, module.session_keys(), session, token)
 
     {:reply, {:ok, state.version, seat.version, head, body, status},
      %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
@@ -365,22 +347,9 @@ defmodule Multiplex.Theater do
   defp timeout(%__MODULE__{status: :open}), do: @running_timeout
   defp timeout(_), do: @idle_timeout
 
-  defp new_seat(%__MODULE__{module: module} = state, session, locale) do
+  defp new_seat(%__MODULE__{module: module} = state, session, locale, params \\ %{}) do
     state
-    |> module.init_flashes()
+    |> module.init_flashes(params)
     |> Seat.init(module.session_keys(), session, locale)
-  end
-
-  defp reuse_seat(%Seat{flashes: flashes} = seat, module, session, locale) do
-    Seat.terminate(seat)
-
-    # reused seat need reseting flashes
-    flashes =
-      case module.reset_flashes(seat) do
-        :unchanged -> flashes
-        new_flashes -> new_flashes
-      end
-
-    Seat.init(flashes, module.session_keys(), session, locale)
   end
 end
