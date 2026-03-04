@@ -1,5 +1,6 @@
 // the map that hold all the fragments of the html
 var dom_fragments = new Map();
+var dom_fragment_alias = new Map();
 var repaint_dirty = false;
 var user_input_dirty_count = 0;
 var should_extract_template = true;
@@ -83,16 +84,6 @@ function meta_get(name) {
 	return null;
 }
 
-function get_template(id, backup) {
-    let fragment = dom_fragments.get(id);
-    if (fragment)
-	return fragment;
-    else if (backup)
-	return dom_fragments.get(backup);
-    else
-	return null;
-}
-
 function force_repaint() {
     let fragment = dom_fragments.get("_");
     let junk;
@@ -121,9 +112,7 @@ function scroll_to(elem) {
 }
 
 function perform_actions(e) {
-    // only form submission is cancelled. click on a is passed through to allow hash link
-    if (e.type == "submit")
-	e.preventDefault();
+    e.preventDefault();
     let stash = new Map();
     for (const current of e.currentTarget.children) {
 	if (current instanceof CustomAction) {
@@ -184,9 +173,19 @@ class SpliceDiv extends HTMLElement {
 	let id = this.getAttribute("id");
 	if (should_extract_template) {
 	    let frag = extract_template(this);
-	    dom_fragments.set(id || target, frag);
+	    if (id) {
+		dom_fragments.set(id, frag);
+		dom_fragment_alias.set(target, id);
+	    } else {
+		dom_fragments.set(target, frag);
+	    }
 	} else {
-	    let fragment = get_template(target, id);
+	    let fragment;
+	    if (dom_fragment_alias.has(target)) {
+		fragment = dom_fragments.get(dom_fragment_alias.get(target));
+	    } else {
+		fragment = dom_fragments.get(target);
+	    }
 	    if (fragment) {
 		this.appendChild(fragment.cloneNode(true));
 	    }
@@ -206,9 +205,19 @@ class ShadowDiv extends HTMLElement {
 	let shadowRoot = this.shadowRoot;
 	if (should_extract_template) {
 	    let frag = extract_template(this);
-	    dom_fragments.set(id || target, frag);
+	    if (id) {
+		dom_fragments.set(id, frag);
+		dom_fragment_alias.set(target, id);
+	    } else {
+		dom_fragments.set(target, frag);
+	    }
 	} else {
-	    let fragment = get_template(target, id);
+	    let fragment;
+	    if (dom_fragment_alias.has(target)) {
+		fragment = dom_fragments.get(dom_fragment_alias.get(target));
+	    } else {
+		fragment = dom_fragments.get(target);
+	    }
 	    if (fragment) {
 		shadowRoot = this.attachShadow({ mode: "open" });
 		shadowRoot.appendChild(fragment.cloneNode(true));
@@ -292,6 +301,13 @@ class CustomAction extends HTMLElement {
 	let form, data;
 
 	switch (type) {
+	case "jump":
+	    href = "#" + target;
+	    // assigning to location has side effect, so to minimize unnecessary churn
+	    if (location.hash != href) {
+		location.hash = href;
+	    }
+	    break;
 	case "stash":
 	    // stash value to a key for later post
 	    stash.set(key, value);
@@ -315,19 +331,12 @@ class CustomAction extends HTMLElement {
 	    post(href, data, this.parentElement);
 	    break;
 	case "reuse":
-	    if (src) {
-		data = dom_fragments.get(src);
-		if (data) {
-		    dom_fragments.set(target, data);
-		} else {
-		    dom_fragments.delete(target);
-		}
-	    } else {
-		dom_fragments.delete(target);
-	    }
-	    // the effect of next two is a force repaint afterwards
+	    dom_fragment_alias.set(target, src);
 	    repaint_dirty = true;
-	    user_input_dirty_count = 0;
+	    break;
+	case "clear":
+	    dom_fragments.delete(target);
+	    repaint_dirty = true;
 	    break;
 	default:
 	    console.error("Unrecognized action type: " + type);
