@@ -103,6 +103,20 @@ defmodule Multiplex.Theater do
               | {new_flashes :: term, new_assigns :: term, new_status :: atom}
 
   @doc """
+  Invoked to handle uploads from user
+  return {new_flashes, new_assigns} or {new_flashes, new_assigns, new_status}
+  new_flashes and new_assigns could be :unchanged
+  """
+  @callback handle_upload(
+              filename :: String.t(),
+              data :: binary,
+              seat :: Seat.t(),
+              theater :: t()
+            ) ::
+              {new_flashes :: term, new_assigns :: term}
+              | {new_flashes :: term, new_assigns :: term, new_status :: atom}
+
+  @doc """
   Invoked to generate a black flash storage from the theater assigns
   """
   @callback init_flashes(theater :: t(), params :: map) :: term
@@ -269,6 +283,28 @@ defmodule Multiplex.Theater do
     {seat, state} =
       params
       |> module.handle_post(seat, state)
+      |> handle(seat, state)
+
+    Seat.write_back(seat.flashes, module.session_keys(), session, token)
+    {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
+  end
+
+  @impl true
+  def handle_cast(
+        {:upload, token, session, filename, data, locale},
+        %__MODULE__{status: :open, module: module, seats: seats} = state
+      ) do
+    seat =
+      case Map.fetch(seats, token) do
+        {:ok, seat} -> seat
+        :error -> new_seat(state, session, locale)
+      end
+
+    seat = Seat.flash(seat, module.reset_flashes(seat))
+
+    {seat, state} =
+      filename
+      |> module.handle_upload(data, seat, state)
       |> handle(seat, state)
 
     Seat.write_back(seat.flashes, module.session_keys(), session, token)

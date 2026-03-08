@@ -76,6 +76,16 @@ function clone_node(node) {
     return clone;
 }
 
+function find_target_element(elem) {
+    let prev = elem.previousElementSibling;
+    if (!prev)
+	return null;
+    else if (prev.tagName.indexOf("-") == -1)
+	return prev;
+    else
+	return find_target_element(prev);
+}
+
 function meta_get(name) {
     let meta = document.head.querySelector('meta[name="' + name + '"]');
     if (meta)
@@ -247,7 +257,7 @@ class CustomInput extends HTMLElement {
     }
 
     connectedCallback() {
-	let target = this.previousElementSibling;
+	let target = find_target_element(this);
 	this.initial_value = target.getAttribute("value");
 	target.addEventListener("focus", this);
 	target.addEventListener("blur", this);
@@ -269,6 +279,29 @@ class CustomInput extends HTMLElement {
 		repaint();
 		maybe_poll();
 	    }
+	    break;
+	}
+    }
+}
+
+class CustomFile extends HTMLElement {
+    constructor() {
+	super();
+    }
+
+    connectedCallback() {
+	let target = find_target_element(this);
+	target.addEventListener("change", this);
+    }
+
+    handleEvent(e) {
+	let target = e.currentTarget;
+	let href = this.getAttribute("href") || location;
+
+	switch (e.type) {
+	case "change":
+	    let file = target.files[0];
+	    upload(href, file, target);
 	    break;
 	}
     }
@@ -348,6 +381,7 @@ class CustomAction extends HTMLElement {
 customElements.define("local-date", LocalDate);
 customElements.define("custom-action", CustomAction);
 customElements.define("custom-input", CustomInput);
+customElements.define("custom-file", CustomFile);
 customElements.define("backup-div", BackupDiv);
 customElements.define("shadow-div", ShadowDiv);
 customElements.define("splice-div", SpliceDiv);
@@ -399,12 +433,31 @@ function post_request(href, data) {
     });
 }
 
+function upload_request(href, file) {
+    return new Request(href, {
+	method: "POST",
+	body: file,
+	mode: "same-origin",
+	cache: "no-store",
+	headers: {
+	    "x-requested-with": "XMLHttpRequest",
+	    "Content-Type": "application/octet-stream",
+	    "x-upload-file-name": file.name
+	},
+	credentials: "same-origin"
+    });
+}
+
 function get(href, elem) {
     c2s_promise_top = cb_request(c2s_promise_top, get_request(href), elem);
 }
 
 function post(href, data, elem) {
     c2s_promise_top = cb_request(c2s_promise_top, post_request(href, data), elem);
+}
+
+function upload(href, file, elem) {
+    c2s_promise_top = cb_request(c2s_promise_top, upload_request(href, file), elem);
 }
 
 async function poll() {

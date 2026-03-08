@@ -14,4 +14,16 @@ defmodule Multiplex.CustomInput do
       {:"custom-input", []}
     ]
   end
+
+  def file(name, label, attrs \\ []) do
+    {label_attrs, input_attrs} = Keyword.split(attrs, [:class])
+
+    {:label,
+     [
+       label,
+       {:input, nil, [{:type, "file"}, {:name, name} | input_attrs]},
+       {:"custom-input", []},
+       {:"custom-file", []}
+     ], label_attrs}
+  end
 end

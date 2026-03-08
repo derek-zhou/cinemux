@@ -157,4 +157,10 @@ defmodule Multiplex.Plugs do
   def unassign(conn, key), do: %{conn | assigns: Map.delete(conn.assigns, key)}
 
   def merge_assign(conn, map), do: %{conn | assigns: Map.merge(conn.assigns, map)}
+
+  def client_redirect(conn, location) do
+    conn
+    |> put_resp_header("x-redirect-location", location)
+    |> send_resp(:no_content, "")
+  end
 end

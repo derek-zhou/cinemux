@@ -71,6 +71,38 @@ defmodule Multiplex.Controller do
         %Plug.Conn{
           private: %{
             theater_session_token: token,
+            plug_session: session
+          },
+          body_params: %Plug.Conn.Unfetched{},
+          path_info: path_info
+        } = conn,
+        module
+      ) do
+    locale = Gettext.get_locale()
+
+    try do
+      with {:ok, pid} <- Theater.join(module, path_info, session),
+           [filename] <- get_req_header(conn, "x-upload-file-name"),
+           {:ok, body, conn} <- read_body(conn) do
+        GenServer.cast(pid, {:upload, token, session, filename, body, locale})
+        send_resp(conn, :no_content, "")
+      else
+        {:error, :unauthorized} -> flash_error(conn, module, :unauthorized)
+        {:error, :conflict} -> flash_error(conn, module, :conflict)
+        {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
+        {:error, :not_found} -> flash_error(conn, module, :not_found)
+        {:error, reason} -> flash_error(conn, module, :bad_request, inspect(reason))
+        _ -> flash_error(conn, module, :internal_server_error)
+      end
+    catch
+      :exit, _ -> flash_error(conn, module, :request_timeout)
+    end
+  end
+
+  def call(
+        %Plug.Conn{
+          private: %{
+            theater_session_token: token,
             theater_access_type: :action,
             plug_session: session
           },
