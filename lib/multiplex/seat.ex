@@ -87,13 +87,14 @@ defmodule Multiplex.Seat do
   end
 
   def load_and_update_seat(
-        %__MODULE__{locale: locale} = seat,
+        %__MODULE__{locale: locale, history: history} = seat,
         %Theater{module: module} = theater
       ) do
     assigns = build_assigns(theater, seat)
     body = Gettext.with_locale(locale, fn -> module.body(assigns) end)
     head = Gettext.with_locale(locale, fn -> module.head(assigns) end)
-    {%{seat | history: [{{theater.version, seat.version}, Html.make_patch(body)}]}, head, body}
+    history = push_history(history, {theater.version, seat.version}, Html.make_patch(body))
+    {%{seat | history: Enum.take(history, @kept_histories)}, head, body}
   end
 
   def diff_and_update_seat(

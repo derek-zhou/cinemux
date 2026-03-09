@@ -248,8 +248,7 @@ defmodule Multiplex.Theater do
         _from,
         %__MODULE__{seats: seats, status: status} = state
       ) do
-    seats |> Map.get(token) |> Seat.terminate()
-    seat = new_seat(state, session, locale, params)
+    seat = Map.get(seats, token, new_seat(state, session, locale, params))
     {seat, head, body} = Seat.load_and_update_seat(seat, state)
 
     {:reply, {:ok, state.version, seat.version, head, body, status},
