@@ -109,18 +109,6 @@ function repaint() {
 	force_repaint();
 }
 
-// scroll to element so that it shows
-function scroll_to(elem) {
-    var box = elem.getBoundingClientRect();
-    if (box.top < 0 || box.top > window.innerHeight) {
-	window.scrollBy({
-	    top: box.top,
-	    left: 0,
-	    behavior: 'smooth'
-	});
-    }
-}
-
 function perform_actions(e) {
     e.preventDefault();
     let stash = new Map();
@@ -140,7 +128,6 @@ function perform_actions(e) {
 
 function highlight(elem) {
     elem.classList.add("highlighted-fragment");
-    scroll_to(elem);
 }
 
 function maybe_highlight_child(root) {
