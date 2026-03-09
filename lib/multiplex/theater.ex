@@ -107,12 +107,7 @@ defmodule Multiplex.Theater do
   return {new_flashes, new_assigns} or {new_flashes, new_assigns, new_status}
   new_flashes and new_assigns could be :unchanged
   """
-  @callback handle_upload(
-              filename :: String.t(),
-              data :: binary,
-              seat :: Seat.t(),
-              theater :: t()
-            ) ::
+  @callback handle_upload(data :: binary, attrs :: map, seat :: Seat.t(), theater :: t()) ::
               {new_flashes :: term, new_assigns :: term}
               | {new_flashes :: term, new_assigns :: term, new_status :: atom}
 
@@ -291,7 +286,7 @@ defmodule Multiplex.Theater do
 
   @impl true
   def handle_cast(
-        {:upload, token, session, filename, data, locale},
+        {:upload, token, session, data, attrs, locale},
         %__MODULE__{status: :open, module: module, seats: seats} = state
       ) do
     seat =
@@ -303,8 +298,8 @@ defmodule Multiplex.Theater do
     seat = Seat.flash(seat, module.reset_flashes(seat))
 
     {seat, state} =
-      filename
-      |> module.handle_upload(data, seat, state)
+      data
+      |> module.handle_upload(attrs, seat, state)
       |> handle(seat, state)
 
     Seat.write_back(seat.flashes, module.session_keys(), session, token)

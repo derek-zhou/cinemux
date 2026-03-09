@@ -307,6 +307,83 @@ class CustomFile extends HTMLElement {
     }
 }
 
+class CustomImage extends HTMLElement {
+    maxWidth = 768;
+    maxHeight = 1024;
+
+    constructor() {
+	super();
+    }
+
+    connectedCallback() {
+	let target = find_target_element(this);
+	target.addEventListener("change", this);
+    }
+
+    async handleEvent(e) {
+	let target = e.currentTarget;
+	let href = this.getAttribute("href") || location;
+
+	switch (e.type) {
+	case "change":
+	    let file = target.files[0];
+	    let blob = await this.resize_image(file);
+	    upload(href, blob, target);
+	    break;
+	}
+    }
+
+    scale_ratio(w, h) {
+	let wr = Math.ceil(w/this.maxWidth);
+	let hr = Math.ceil(h/this.maxHeight);
+	if (wr > hr)
+	    return wr;
+	else
+	    return hr;
+    }
+
+    scale_canvas(canvas, scale) {
+	const scaledCanvas = document.createElement('canvas');
+	scaledCanvas.width = canvas.width / scale;
+	scaledCanvas.height = canvas.height / scale;
+
+	scaledCanvas
+	    .getContext('2d')
+	    .drawImage(canvas, 0, 0, scaledCanvas.width, scaledCanvas.height);
+
+	return scaledCanvas;
+    }
+
+    async resize_image(file) {
+	let canvas = document.createElement('canvas');
+	const img = document.createElement('img');
+
+	img.src = await new Promise((resolve) => {
+	    const reader = new FileReader();
+	    reader.onload = (e) => resolve(e.target.result);
+	    reader.readAsDataURL(file);
+	});
+	await new Promise((resolve) => {
+	    img.onload = resolve;
+	});
+
+	// draw image in canvas element
+	canvas.width = img.width;
+	canvas.height = img.height;
+	canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+
+	if (img.width > this.maxWidth || img.height > this.maxHeight) {
+	    let ratio = this.scale_ratio(img.width, img.height);
+	    canvas = this.scale_canvas(canvas, ratio);
+	}
+
+	let blob = await new Promise((resolve) => {
+	    canvas.toBlob(resolve, 'image/jpeg');
+	});
+	return blob;
+    }
+}
+
 class CustomAction extends HTMLElement {
     constructor() {
 	super();
@@ -382,6 +459,7 @@ customElements.define("local-date", LocalDate);
 customElements.define("custom-action", CustomAction);
 customElements.define("custom-input", CustomInput);
 customElements.define("custom-file", CustomFile);
+customElements.define("custom-image", CustomImage);
 customElements.define("backup-div", BackupDiv);
 customElements.define("shadow-div", ShadowDiv);
 customElements.define("splice-div", SpliceDiv);
@@ -434,6 +512,17 @@ function post_request(href, data) {
 }
 
 function upload_request(href, file) {
+    let mime, filename;
+    if (file instanceof File) {
+	mime = "application/octet-stream";
+	filename = file.name;
+    } else if (file.type == "image/jpeg") {
+	mime = "image/jpeg";
+	filename = "default.jpg";
+    } else {
+	mime = "application/octet-stream";
+	filename = "default.bin";
+    }
     return new Request(href, {
 	method: "POST",
 	body: file,
@@ -441,8 +530,8 @@ function upload_request(href, file) {
 	cache: "no-store",
 	headers: {
 	    "x-requested-with": "XMLHttpRequest",
-	    "Content-Type": "application/octet-stream",
-	    "x-upload-file-name": file.name
+	    "Content-Type": mime,
+	    "x-upload-file-name": filename
 	},
 	credentials: "same-origin"
     });

@@ -26,4 +26,16 @@ defmodule Multiplex.CustomInput do
        {:"custom-file", []}
      ], label_attrs}
   end
+
+  def image(name, label, attrs \\ []) do
+    {label_attrs, input_attrs} = Keyword.split(attrs, [:class])
+
+    {:label,
+     [
+       label,
+       {:input, nil, [{:type, "file"}, {:name, name}, {:accept, "image/*"} | input_attrs]},
+       {:"custom-input", []},
+       {:"custom-image", []}
+     ], label_attrs}
+  end
 end

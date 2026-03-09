@@ -82,9 +82,9 @@ defmodule Multiplex.Controller do
 
     try do
       with {:ok, pid} <- Theater.join(module, path_info, session),
-           [filename] <- get_req_header(conn, "x-upload-file-name"),
            {:ok, body, conn} <- read_body(conn) do
-        GenServer.cast(pid, {:upload, token, session, filename, body, locale})
+        attrs = get_upload_attrs(conn)
+        GenServer.cast(pid, {:upload, token, session, body, attrs, locale})
         send_resp(conn, :no_content, "")
       else
         {:error, :unauthorized} -> flash_error(conn, module, :unauthorized)
@@ -191,5 +191,27 @@ defmodule Multiplex.Controller do
     conn
     |> put_resp_header("content-type", "text/html")
     |> send_resp(:ok, data)
+  end
+
+  defp content_type(conn) do
+    with [ct] <- get_req_header(conn, "content-type"),
+         {:ok, type, subtype, _} <- Plug.Conn.Utils.content_type(ct) do
+      {type, subtype}
+    else
+      _ -> {"application", "octet-stream"}
+    end
+  end
+
+  defp file_name(conn) do
+    case get_req_header(conn, "x-upload-file-name") do
+      [name] -> name
+      _ -> "_"
+    end
+  end
+
+  defp get_upload_attrs(conn) do
+    {type, subtype} = content_type(conn)
+    filename = file_name(conn)
+    %{type: type, subtype: subtype, filename: filename}
   end
 end
