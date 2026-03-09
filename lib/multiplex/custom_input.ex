@@ -35,7 +35,7 @@ defmodule Multiplex.CustomInput do
        label,
        {:input, nil, [{:type, "file"}, {:name, name}, {:accept, "image/*"} | input_attrs]},
        {:"custom-input", []},
-       {:"custom-image", []}
+       {:"custom-file", [], resize: true}
      ], label_attrs}
   end
 end

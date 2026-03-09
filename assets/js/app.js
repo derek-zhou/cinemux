@@ -272,29 +272,6 @@ class CustomInput extends HTMLElement {
 }
 
 class CustomFile extends HTMLElement {
-    constructor() {
-	super();
-    }
-
-    connectedCallback() {
-	let target = find_target_element(this);
-	target.addEventListener("change", this);
-    }
-
-    handleEvent(e) {
-	let target = e.currentTarget;
-	let href = this.getAttribute("href") || location;
-
-	switch (e.type) {
-	case "change":
-	    let file = target.files[0];
-	    upload(href, file, target);
-	    break;
-	}
-    }
-}
-
-class CustomImage extends HTMLElement {
     maxWidth = 768;
     maxHeight = 1024;
 
@@ -314,8 +291,12 @@ class CustomImage extends HTMLElement {
 	switch (e.type) {
 	case "change":
 	    let file = target.files[0];
-	    let blob = await this.resize_image(file);
-	    upload(href, blob, target);
+	    if (this.hasAttribute("resize")) {
+		let blob = await this.resize_image(file);
+		upload(href, blob, target);
+	    } else {
+		upload(href, file, target);
+ 	    }
 	    break;
 	}
     }
@@ -446,7 +427,6 @@ customElements.define("local-date", LocalDate);
 customElements.define("custom-action", CustomAction);
 customElements.define("custom-input", CustomInput);
 customElements.define("custom-file", CustomFile);
-customElements.define("custom-image", CustomImage);
 customElements.define("backup-div", BackupDiv);
 customElements.define("shadow-div", ShadowDiv);
 customElements.define("splice-div", SpliceDiv);
