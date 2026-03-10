@@ -42,6 +42,10 @@ defmodule Multiplex.Seat do
   end
 
   def init(flashes, keys, session, locale) do
+    reload(%__MODULE__{flashes: flashes, version: -1}, keys, session, locale)
+  end
+
+  def reload(%__MODULE__{flashes: flashes, version: version} = seat, keys, session, locale) do
     flashes =
       Enum.reduce(keys, flashes, fn key, flashes ->
         case Map.fetch(session, key) do
@@ -50,7 +54,7 @@ defmodule Multiplex.Seat do
         end
       end)
 
-    %__MODULE__{flashes: flashes, locale: locale}
+    %{seat | flashes: flashes, version: version + 1, locale: locale}
   end
 
   def exit(%__MODULE__{from: from} = seat, from), do: %{seat | from: nil}

@@ -246,9 +246,14 @@ defmodule Multiplex.Theater do
   def handle_call(
         {:load, token, session, params, locale},
         _from,
-        %__MODULE__{seats: seats, status: status} = state
+        %__MODULE__{seats: seats, status: status, module: module} = state
       ) do
-    seat = Map.get(seats, token, new_seat(state, session, locale, params))
+    seat =
+      case Map.fetch(seats, token) do
+        {:ok, seat} -> Seat.reload(seat, module.session_keys(), session, locale)
+        :error -> new_seat(state, session, locale, params)
+      end
+
     {seat, head, body} = Seat.load_and_update_seat(seat, state)
 
     {:reply, {:ok, state.version, seat.version, head, body, status},
