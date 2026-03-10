@@ -14,8 +14,13 @@ defmodule Multiplex.Html do
 
   defp export_node(str) when is_binary(str), do: str
 
-  defp export_node({:"shadow-div", content, attrs}) do
-    wrap_node(:"shadow-div", wrap_node(:template, export(content), shadowrootmode: "open"), attrs)
+  defp export_node({:"shadow-div", styles, content, attrs}) do
+    attrs = [{:"shadow-styles", styles} | attrs]
+    # hide host initially to avoid FOUC
+    styles = [{:style, ":host {visibility: hidden;}"} | Enum.map(List.wrap(styles), &style/1)]
+    content = [styles, content]
+    template = wrap_node(:template, export(content), shadowrootmode: "open")
+    wrap_node(:"shadow-div", template, attrs)
   end
 
   defp export_node({tag, nil}), do: "<#{tag}>\n"
@@ -52,20 +57,6 @@ defmodule Multiplex.Html do
   short hand for a stylesheet
   """
   def styles(styles), do: Enum.map(styles, &style/1)
-
-  @doc ~S"""
-  hide host to avoid FOUC
-  """
-  def shadow_style(style) do
-    [{:style, ":host {visibility: hidden;}"}, style(style)]
-  end
-
-  @doc ~S"""
-  hide host to avoid FOUC
-  """
-  def shadow_styles(styles) do
-    [{:style, ":host {visibility: hidden;}"} | Enum.map(styles, &style/1)]
-  end
 
   @doc ~S"""
   use ast to produce a list of  {key, iodata}
@@ -114,8 +105,9 @@ defmodule Multiplex.Html do
     {one_node(:"splice-div", attrs), add_ast(list, content, id)}
   end
 
-  defp item_to_data({:"shadow-div", content, attrs}, list) do
+  defp item_to_data({:"shadow-div", styles, content, attrs}, list) do
     id = Keyword.get(attrs, :id) || Keyword.get(attrs, :target)
+    attrs = [{:"shadow-styles", styles} | attrs]
     {one_node(:"shadow-div", attrs), add_ast(list, content, id)}
   end
 

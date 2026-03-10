@@ -217,6 +217,20 @@ class ShadowDiv extends HTMLElement {
 	    }
 	    if (fragment) {
 		shadowRoot = this.attachShadow({ mode: "open" });
+		let style_str = this.getAttribute("shadow-styles");
+		if (style_str) {
+		    let styles = style_str.split(" ");
+		   // hide host initially to avoid FOUC
+		    const s = document.createElement("style");
+		    s.append(":host {visibility: hidden;}");
+		    shadowRoot.append(s);
+		    for (const one of styles) {
+			const link = document.createElement("link");
+			link.setAttribute("rel", "stylesheet");
+			link.setAttribute("href", one);
+			shadowRoot.append(link);
+		    }
+		}
 		shadowRoot.appendChild(fragment.cloneNode(true));
 	    }
 	}

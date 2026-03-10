@@ -11,16 +11,31 @@ defmodule Multiplex.CustomContainer do
   end
 
   def splice_multi(target, content, id, attrs) do
-    backups =
+    content =
       Enum.flat_map(content, fn
-        {^id, _content} -> []
+        {^id, content} -> [content]
         {id, content} -> [{:"backup-div", content, id: id}]
       end)
 
-    {:"splice-div", [Map.get(content, id, []) | backups], [{:target, target}, {:id, id} | attrs]}
+    {:"splice-div", content, [{:target, target}, {:id, id} | attrs]}
   end
 
-  def shadow(target, content, attrs \\ []) do
-    {:"shadow-div", content, [{:target, target} | attrs]}
+  def shadow(target, styles, content, attrs \\ []) do
+    {:"shadow-div", styles, content, [{:target, target} | attrs]}
+  end
+
+  def shadow_multi(target, styles, content, nil, attrs) do
+    backups = Enum.map(content, fn {id, content} -> {:"backup-div", content, id: id} end)
+    {:"shadow-div", styles, backups, [{:target, target} | attrs]}
+  end
+
+  def shadow_multi(target, styles, content, id, attrs) do
+    content =
+      Enum.flat_map(content, fn
+        {^id, content} -> [content]
+        {id, content} -> [{:"backup-div", content, id: id}]
+      end)
+
+    {:"shadow-div", styles, content, [{:target, target}, {:id, id} | attrs]}
   end
 end
