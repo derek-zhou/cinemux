@@ -14,21 +14,16 @@ defmodule Multiplex.Controller do
         } = conn,
         module
       ) do
-    locale = Gettext.get_locale()
-
-    try do
-      with {:ok, pid} <- Theater.join(module, path_info, session),
-           {:ok, major, minor, head, body, status} <-
-             GenServer.call(pid, {:load, token, session, params, locale}) do
-        html(conn, wrap(head, body, major, minor, status))
-      else
-        {:error, :unauthorized} -> page_error(conn, module, :unauthorized)
-        {:error, :not_found} -> page_error(conn, module, :not_found)
-        {:error, reason} -> page_error(conn, module, :bad_request, inspect(reason))
-        _ -> page_error(conn, module, :internal_server_error)
-      end
-    catch
-      :exit, _ -> page_error(conn, module, :request_timeout)
+    with {:ok, major, minor, head, body, status} <-
+           Theater.load(module, path_info, token, session, params) do
+      conn
+      |> put_resp_header("content-type", "text/html")
+      |> send_resp(:ok, wrap(head, body, major, minor, status))
+    else
+      {:error, :unauthorized} -> page_error(conn, module, :unauthorized)
+      {:error, :not_found} -> page_error(conn, module, :not_found)
+      {:error, reason} -> page_error(conn, module, :bad_request, inspect(reason))
+      _ -> page_error(conn, module, :internal_server_error)
     end
   end
 
@@ -43,27 +38,21 @@ defmodule Multiplex.Controller do
         } = conn,
         module
       ) do
-    locale = Gettext.get_locale()
-
-    try do
-      with {:ok, version} <- get_dom_version(conn),
-           {:ok, pid} <- Theater.join(module, path_info, session),
-           {:ok, major, minor, data, status} <-
-             GenServer.call(pid, {:poll, token, session, locale, version}, :infinity) do
-        conn
-        |> put_resp_header("x-dom-version", "#{major}.#{minor}")
-        |> put_resp_header("x-theater-status", to_string(status))
-        |> patch_html(data)
-      else
-        {:error, :unauthorized} -> flash_error(conn, module, :unauthorized)
-        {:error, :conflict} -> flash_error(conn, module, :conflict)
-        {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
-        {:error, :not_found} -> flash_error(conn, module, :not_found)
-        {:error, reason} -> flash_error(conn, module, :bad_request, inspect(reason))
-        _ -> flash_error(conn, module, :internal_server_error)
-      end
-    catch
-      :exit, _ -> flash_error(conn, module, :request_timeout)
+    with {:ok, version} <- get_dom_version(conn),
+         {:ok, major, minor, data, status} <-
+           Theater.poll(module, path_info, token, session, version) do
+      conn
+      |> put_resp_header("x-dom-version", "#{major}.#{minor}")
+      |> put_resp_header("x-theater-status", to_string(status))
+      |> put_resp_header("content-type", "text/html")
+      |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
+    else
+      {:error, :unauthorized} -> flash_error(conn, module, :unauthorized)
+      {:error, :conflict} -> flash_error(conn, module, :conflict)
+      {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
+      {:error, :not_found} -> flash_error(conn, module, :not_found)
+      {:error, reason} -> flash_error(conn, module, :bad_request, inspect(reason))
+      _ -> flash_error(conn, module, :internal_server_error)
     end
   end
 
@@ -78,24 +67,17 @@ defmodule Multiplex.Controller do
         } = conn,
         module
       ) do
-    locale = Gettext.get_locale()
-
-    try do
-      with {:ok, pid} <- Theater.join(module, path_info, session),
-           {:ok, body, conn} <- read_body(conn) do
-        attrs = get_upload_attrs(conn)
-        GenServer.cast(pid, {:upload, token, session, body, attrs, locale})
-        send_resp(conn, :no_content, "")
-      else
-        {:error, :unauthorized} -> flash_error(conn, module, :unauthorized)
-        {:error, :conflict} -> flash_error(conn, module, :conflict)
-        {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
-        {:error, :not_found} -> flash_error(conn, module, :not_found)
-        {:error, reason} -> flash_error(conn, module, :bad_request, inspect(reason))
-        _ -> flash_error(conn, module, :internal_server_error)
-      end
-    catch
-      :exit, _ -> flash_error(conn, module, :request_timeout)
+    with {:ok, body, conn} <- read_body(conn),
+         attrs <- get_upload_attrs(conn),
+         :ok <- Theater.upload(module, path_info, token, session, body, attrs) do
+      send_resp(conn, :no_content, "")
+    else
+      {:error, :unauthorized} -> flash_error(conn, module, :unauthorized)
+      {:error, :conflict} -> flash_error(conn, module, :conflict)
+      {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
+      {:error, :not_found} -> flash_error(conn, module, :not_found)
+      {:error, reason} -> flash_error(conn, module, :bad_request, inspect(reason))
+      _ -> flash_error(conn, module, :internal_server_error)
     end
   end
 
@@ -111,22 +93,15 @@ defmodule Multiplex.Controller do
         } = conn,
         module
       ) do
-    locale = Gettext.get_locale()
-
-    try do
-      with {:ok, pid} <- Theater.join(module, path_info, session) do
-        GenServer.cast(pid, {:post, token, session, params, locale})
-        send_resp(conn, :no_content, "")
-      else
-        {:error, :unauthorized} -> flash_error(conn, module, :unauthorized)
-        {:error, :conflict} -> flash_error(conn, module, :conflict)
-        {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
-        {:error, :not_found} -> flash_error(conn, module, :not_found)
-        {:error, reason} -> flash_error(conn, module, :bad_request, inspect(reason))
-        _ -> flash_error(conn, module, :internal_server_error)
-      end
-    catch
-      :exit, _ -> flash_error(conn, module, :request_timeout)
+    with :ok <- Theater.post(module, path_info, token, session, params) do
+      send_resp(conn, :no_content, "")
+    else
+      {:error, :unauthorized} -> flash_error(conn, module, :unauthorized)
+      {:error, :conflict} -> flash_error(conn, module, :conflict)
+      {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
+      {:error, :not_found} -> flash_error(conn, module, :not_found)
+      {:error, reason} -> flash_error(conn, module, :bad_request, inspect(reason))
+      _ -> flash_error(conn, module, :internal_server_error)
     end
   end
 
@@ -181,16 +156,6 @@ defmodule Multiplex.Controller do
       {:meta, nil, name: "x-dom-version", content: "#{major}.#{minor}"},
       {:meta, nil, name: "x-theater-status", content: to_string(status)}
     ]
-  end
-
-  defp patch_html(conn, patch) do
-    html(conn, Html.export(Html.patch_to_templates(patch)))
-  end
-
-  defp html(conn, data) do
-    conn
-    |> put_resp_header("content-type", "text/html")
-    |> send_resp(:ok, data)
   end
 
   defp content_type(conn) do

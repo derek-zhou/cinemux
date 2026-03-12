@@ -127,27 +127,6 @@ defmodule Multiplex.Theater do
   @callback session_keys() :: list
 
   @doc """
-  attempt to join a theater in session or start the theater on demand
-  """
-  def join(module, path_info, session) do
-    path =
-      path_info
-      |> Enum.map(&["/", &1])
-      |> Enum.join()
-
-    case module.preflight(path_info, session) do
-      :ok ->
-        case Registry.lookup(Theaters, path) do
-          [{pid, _}] -> {:ok, pid}
-          _ -> module.start(path_info)
-        end
-
-      {:error, reason} ->
-        {:error, reason}
-    end
-  end
-
-  @doc """
   start the theater
   """
   def start(module, path, arg) do
@@ -172,6 +151,66 @@ defmodule Multiplex.Theater do
 
   def start_link(%{module: module, path: path, arg: arg}) do
     GenServer.start_link(__MODULE__, {module, arg}, name: {:via, Registry, {Theaters, path}})
+  end
+
+  @doc """
+  initial page load of the theater
+  """
+  def load(module, path_info, token, session, params) do
+    with :ok <- module.preflight(path_info, session),
+         {:ok, pid} <- join(module, path_info) do
+      GenServer.call(pid, {:load, token, session, params, Gettext.get_locale()})
+    else
+      error -> error
+    end
+  end
+
+  @doc """
+  polling of the theater
+  """
+  def poll(module, path_info, token, session, version) do
+    with :ok <- module.preflight(path_info, session),
+         {:ok, pid} <- join(module, path_info) do
+      GenServer.call(pid, {:poll, token, session, Gettext.get_locale(), version}, :infinity)
+    else
+      error -> error
+    end
+  end
+
+  @doc """
+  upload of opaque data to the theater
+  """
+  def upload(module, path_info, token, session, body, attrs) do
+    with :ok <- module.preflight(path_info, session),
+         {:ok, pid} <- join(module, path_info) do
+      GenServer.cast(pid, {:upload, token, session, body, attrs, Gettext.get_locale()})
+    else
+      error -> error
+    end
+  end
+
+  @doc """
+  form post to the theater
+  """
+  def post(module, path_info, token, session, params) do
+    with :ok <- module.preflight(path_info, session),
+         {:ok, pid} <- join(module, path_info) do
+      GenServer.cast(pid, {:post, token, session, params, Gettext.get_locale()})
+    else
+      error -> error
+    end
+  end
+
+  defp join(module, path_info) do
+    path =
+      path_info
+      |> Enum.map(&["/", &1])
+      |> Enum.join()
+
+    case Registry.lookup(Theaters, path) do
+      [{pid, _}] -> {:ok, pid}
+      _ -> module.start(path_info)
+    end
   end
 
   @impl true
