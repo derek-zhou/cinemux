@@ -169,6 +169,8 @@ defmodule Multiplex.Session do
     end
   end
 
+  defp remove_keys(_token, []), do: :ok
+
   defp remove_keys(token, keys) do
     case ETS.lookup(@ets_sessions, token) do
       [] ->

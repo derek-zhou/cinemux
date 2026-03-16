@@ -59,19 +59,10 @@ defmodule Multiplex.Html do
   def styles(styles), do: Enum.map(styles, &style/1)
 
   @doc ~S"""
-  use ast to produce a list of  {key, iodata}
+  use ast map to produce a list of {key, iodata}
   """
-  def make_patch(ast, key \\ "_") do
-    {data, list} = to_data(ast, [])
-    [{key, data} | list]
-  end
-
-  @doc ~S"""
-  use ast to produce a list of templates
-  """
-  def make_templates(ast, key \\ "_") do
-    {data, list} = to_data(ast, [])
-    Enum.map([{key, data} | list], fn {key, value} -> {:template, value, id: key} end)
+  def make_patch(map) do
+    Enum.reduce(map, [], fn {key, ast}, list -> add_ast(list, key, ast) end)
   end
 
   @doc ~S"""
@@ -141,6 +132,62 @@ defmodule Multiplex.Html do
   def patch_to_templates(list) do
     Enum.map(list, fn {key, value} -> {:template, value, id: key} end)
   end
+
+  @doc ~S"""
+  walk the AST and patch it with the input map
+  """
+  def patch_ast([], _map), do: []
+  def patch_ast([h | l], map), do: [patch_ast(h, map) | patch_ast(l, map)]
+  def patch_ast(str, _map) when is_binary(str), do: str
+
+  def patch_ast({:head, content, attrs}, %{"_head" => more_content}) do
+    # head is appended
+    {:head, [content | more_content], attrs}
+  end
+
+  def patch_ast({:title, _title, attrs}, %{"_title" => title}) do
+    # patch can replace the title
+    {:title, title, attrs}
+  end
+
+  def patch_ast({:"backup-div", _content, [id: id]} = node, map) do
+    # patch can replace the content
+    case Map.fetch(map, id) do
+      :error -> node
+      {:ok, content} -> {:"backup-div", content, [id: id]}
+    end
+  end
+
+  def patch_ast({:"splice-div", content, attrs} = node, map) do
+    # patch can replace the non-backup content
+    id = Keyword.get(attrs, :id) || Keyword.get(attrs, :target)
+
+    case Map.fetch(map, id) do
+      :error -> node
+      {:ok, new_content} -> {:"splice-div", replace_content(content, new_content), attrs}
+    end
+  end
+
+  def patch_ast({:"shadow-div", styles, content, attrs} = node, map) do
+    # patch can replace the non-backup content
+    id = Keyword.get(attrs, :id) || Keyword.get(attrs, :target)
+
+    case Map.fetch(map, id) do
+      :error -> node
+      {:ok, new_content} -> {:"shadow-div", styles, replace_content(content, new_content), attrs}
+    end
+  end
+
+  def patch_ast(node, _map), do: node
+
+  defp replace_content(old, new) when is_list(old) do
+    case Enum.filter(old, fn each -> elem(each, 0) == :"backup-div" end) do
+      [] -> new
+      backups -> [new | backups]
+    end
+  end
+
+  defp replace_content(_old, new), do: new
 
   @doc ~S"""
   diff 2 lists of {key, data}, return the a list with all items from new that are different

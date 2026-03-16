@@ -90,26 +90,26 @@ defmodule Multiplex.Seat do
     %{seat | flashes: flashes, version: version + 1}
   end
 
-  def load_and_update_seat(
-        %__MODULE__{locale: locale, history: history} = seat,
-        %Theater{module: module} = theater
-      ) do
-    assigns = build_assigns(theater, seat)
-    body = Gettext.with_locale(locale, fn -> module.body(assigns) end)
-    head = Gettext.with_locale(locale, fn -> module.head(assigns) end)
-    history = push_history(history, {theater.version, seat.version}, Html.make_patch(body))
-    {%{seat | history: Enum.take(history, @kept_histories)}, head, body}
+  def load_and_update_seat(seat, theater) do
+    {history, map} = make_history(seat, theater)
+    {%{seat | history: Enum.take(history, @kept_histories)}, map}
   end
 
-  def diff_and_update_seat(
-        %__MODULE__{locale: locale, history: history, user_version: user_version} = seat,
-        %Theater{module: module} = theater
-      ) do
-    assigns = build_assigns(theater, seat)
-    body = Gettext.with_locale(locale, fn -> module.body(assigns) end)
-    history = push_history(history, {theater.version, seat.version}, Html.make_patch(body))
-    diff = diff_history(history, user_version)
+  def diff_and_update_seat(seat, theater) do
+    {history, _map} = make_history(seat, theater)
+    diff = diff_history(history, seat.user_version)
     {%{seat | from: nil, history: Enum.take(history, @kept_histories)}, diff}
+  end
+
+  defp make_history(
+         %__MODULE__{locale: locale, history: history} = seat,
+         %Theater{module: module} = theater
+       ) do
+    assigns = build_assigns(theater, seat)
+    map = Gettext.with_locale(locale, fn -> module.render(assigns) end)
+    map = Map.put(map, "_head", theater_metas(theater, seat))
+    history = push_history(history, {theater.version, seat.version}, Html.make_patch(map))
+    {history, map}
   end
 
   defp build_assigns(
@@ -143,4 +143,11 @@ defmodule Multiplex.Seat do
 
   defp merge(map, nil), do: map
   defp merge(map, struct), do: Map.merge(map, Map.delete(struct, :__struct__))
+
+  defp theater_metas(%Theater{version: major, status: status}, %__MODULE__{version: minor}) do
+    [
+      {:meta, nil, name: "x-dom-version", content: "#{major}.#{minor}"},
+      {:meta, nil, name: "x-theater-status", content: to_string(status)}
+    ]
+  end
 end

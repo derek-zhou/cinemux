@@ -6,7 +6,7 @@ defmodule Multiplex.Theater do
   @running_timeout 600_000
   @idle_timeout 10_000
 
-  alias Multiplex.{Theaters, TheaterSupervisor, Seat, Theater}
+  alias Multiplex.{Theaters, TheaterSupervisor, Html, Seat, Theater, Scene}
 
   require Logger
   use GenServer, restart: :transient
@@ -56,16 +56,9 @@ defmodule Multiplex.Theater do
   @callback preflight(path_info :: list, session :: map) :: :ok | {:error, term}
 
   @doc """
-  render the specific theater body with assigns, return an HTML ast
-  body is used in both initial rendering and incremental rendering with change tracking
+  render the specific theater with assigns, return a map of HTML ast
   """
-  @callback body(assigns :: map) :: term
-
-  @doc """
-  render the specific theater head with assigns, return an HTML ast
-  it is called only once in load
-  """
-  @callback head(assigns :: map) :: term
+  @callback render(assigns :: map) :: map
 
   @doc """
   send the error status and message as a page
@@ -127,6 +120,16 @@ defmodule Multiplex.Theater do
   @callback session_keys() :: list
 
   @doc """
+  return the module Scene
+  """
+  @callback kind() :: atom
+
+  @doc """
+  return the previous layer module, must be a scene
+  """
+  @callback previous() :: atom
+
+  @doc """
   start the theater
   """
   def start(module, path, arg) do
@@ -157,9 +160,15 @@ defmodule Multiplex.Theater do
   initial page load of the theater
   """
   def load(module, path_info, token, session, params) do
-    with :ok <- module.preflight(path_info, session),
-         {:ok, pid} <- join(module, path_info) do
-      GenServer.call(pid, {:load, token, session, params, Gettext.get_locale()})
+    prev = module.previous()
+    loc = Gettext.get_locale()
+
+    with {:ok, ast} <- Scene,
+         load(prev, path_info, token, session, params),
+         :ok <- module.preflight(path_info, session),
+         {:ok, pid} <- join(module, path_info),
+         {:ok, map} <- GenServer.call(pid, {:load, token, session, params, loc}) do
+      {:ok, Html.patch_ast(ast, map)}
     else
       error -> error
     end
@@ -275,9 +284,7 @@ defmodule Multiplex.Theater do
 
       _ ->
         {seat, diff} = Seat.diff_and_update_seat(seat, state)
-
-        {:reply, {:ok, state.version, seat.version, diff, state.status},
-         %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
+        {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
     end
   end
 
@@ -285,7 +292,7 @@ defmodule Multiplex.Theater do
   def handle_call(
         {:load, token, session, params, locale},
         _from,
-        %__MODULE__{seats: seats, status: status, module: module} = state
+        %__MODULE__{seats: seats, module: module} = state
       ) do
     seat =
       case Map.fetch(seats, token) do
@@ -293,10 +300,8 @@ defmodule Multiplex.Theater do
         :error -> new_seat(state, session, locale, params)
       end
 
-    {seat, head, body} = Seat.load_and_update_seat(seat, state)
-
-    {:reply, {:ok, state.version, seat.version, head, body, status},
-     %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
+    {seat, diff} = Seat.load_and_update_seat(seat, state)
+    {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
   end
 
   @impl true
@@ -413,7 +418,7 @@ defmodule Multiplex.Theater do
 
       from ->
         {seat, diff} = Seat.diff_and_update_seat(seat, theater)
-        GenServer.reply(from, {:ok, theater.version, seat.version, diff, theater.status})
+        GenServer.reply(from, {:ok, diff})
         seat
     end
   end

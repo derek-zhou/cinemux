@@ -1,6 +1,8 @@
 defmodule Multiplex.Controller do
   import Plug.Conn
-  alias Multiplex.{Html, Theater}
+  alias Multiplex.{Html, Session}
+
+  require Logger
 
   def call(
         %Plug.Conn{
@@ -14,17 +16,9 @@ defmodule Multiplex.Controller do
         } = conn,
         module
       ) do
-    with {:ok, major, minor, head, body, status} <-
-           Theater.load(module, path_info, token, session, params) do
-      conn
-      |> put_resp_header("content-type", "text/html")
-      |> send_resp(:ok, wrap(head, body, major, minor, status))
-    else
-      {:error, :unauthorized} -> page_error(conn, module, :unauthorized)
-      {:error, :not_found} -> page_error(conn, module, :not_found)
-      {:error, reason} -> page_error(conn, module, :bad_request, inspect(reason))
-      _ -> page_error(conn, module, :internal_server_error)
-    end
+    module
+    |> module.kind().load(path_info, token, session, params)
+    |> handle_load(conn, module)
   end
 
   def call(
@@ -38,22 +32,9 @@ defmodule Multiplex.Controller do
         } = conn,
         module
       ) do
-    with {:ok, version} <- get_dom_version(conn),
-         {:ok, major, minor, data, status} <-
-           Theater.poll(module, path_info, token, session, version) do
-      conn
-      |> put_resp_header("x-dom-version", "#{major}.#{minor}")
-      |> put_resp_header("x-theater-status", to_string(status))
-      |> put_resp_header("content-type", "text/html")
-      |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
-    else
-      {:error, :unauthorized} -> flash_error(conn, module, :unauthorized)
-      {:error, :conflict} -> flash_error(conn, module, :conflict)
-      {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
-      {:error, :not_found} -> flash_error(conn, module, :not_found)
-      {:error, reason} -> flash_error(conn, module, :bad_request, inspect(reason))
-      _ -> flash_error(conn, module, :internal_server_error)
-    end
+    module
+    |> module.kind().poll(path_info, token, session, get_dom_version(conn))
+    |> handle_update(conn, module)
   end
 
   def call(
@@ -67,18 +48,12 @@ defmodule Multiplex.Controller do
         } = conn,
         module
       ) do
-    with {:ok, body, conn} <- read_body(conn),
-         attrs <- get_upload_attrs(conn),
-         :ok <- Theater.upload(module, path_info, token, session, body, attrs) do
-      send_resp(conn, :no_content, "")
-    else
-      {:error, :unauthorized} -> flash_error(conn, module, :unauthorized)
-      {:error, :conflict} -> flash_error(conn, module, :conflict)
-      {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
-      {:error, :not_found} -> flash_error(conn, module, :not_found)
-      {:error, reason} -> flash_error(conn, module, :bad_request, inspect(reason))
-      _ -> flash_error(conn, module, :internal_server_error)
-    end
+    {:ok, body, conn} = read_body(conn)
+    attrs = get_upload_attrs(conn)
+
+    module
+    |> module.kind().upload(path_info, token, session, body, attrs)
+    |> handle_update(conn, module)
   end
 
   def call(
@@ -93,16 +68,9 @@ defmodule Multiplex.Controller do
         } = conn,
         module
       ) do
-    with :ok <- Theater.post(module, path_info, token, session, params) do
-      send_resp(conn, :no_content, "")
-    else
-      {:error, :unauthorized} -> flash_error(conn, module, :unauthorized)
-      {:error, :conflict} -> flash_error(conn, module, :conflict)
-      {:error, :request_timeout} -> flash_error(conn, module, :request_timeout)
-      {:error, :not_found} -> flash_error(conn, module, :not_found)
-      {:error, reason} -> flash_error(conn, module, :bad_request, inspect(reason))
-      _ -> flash_error(conn, module, :internal_server_error)
-    end
+    module
+    |> module.kind().post(path_info, token, session, params)
+    |> handle_update(conn, module)
   end
 
   def init(options) do
@@ -115,47 +83,24 @@ defmodule Multiplex.Controller do
          [major, minor] <- String.split(str, "."),
          {major, ""} <- Integer.parse(major),
          {minor, ""} <- Integer.parse(minor) do
-      {:ok, {major, minor}}
+      {major, minor}
     else
-      _ -> {:error, "missing DOM version"}
+      _ ->
+	Logger.error("Failed to get DOM version from headers")
+	{0, 0}
     end
   end
 
   defp page_error(conn, module, status, message \\ "") do
-    if function_exported?(module, :page_error, 3) do
-      conn
-      |> put_status(status)
-      |> module.page_error(status, message)
-    else
-      send_resp(conn, status, message)
-    end
+    conn
+    |> put_status(status)
+    |> module.page_error(status, message)
   end
 
   defp flash_error(conn, module, status, message \\ "") do
-    if function_exported?(module, :flash_error, 3) do
-      conn
-      |> put_status(status)
-      |> module.flash_error(status, message)
-    else
-      send_resp(conn, status, message)
-    end
-  end
-
-  defp wrap(head, body, major, minor, status) do
-    Html.export(
-      {:html,
-       [
-         head: [head, theater_metas(major, minor, status)],
-         body: body
-       ], lang: "en"}
-    )
-  end
-
-  defp theater_metas(major, minor, status) do
-    [
-      {:meta, nil, name: "x-dom-version", content: "#{major}.#{minor}"},
-      {:meta, nil, name: "x-theater-status", content: to_string(status)}
-    ]
+    conn
+    |> put_status(status)
+    |> module.flash_error(status, message)
   end
 
   defp content_type(conn) do
@@ -178,5 +123,70 @@ defmodule Multiplex.Controller do
     {type, subtype} = content_type(conn)
     filename = file_name(conn)
     %{type: type, subtype: subtype, filename: filename}
+  end
+
+  defp diff_map(new, old) do
+    Enum.filter(new, fn {k, v} ->
+      case Map.fetch(old, k) do
+        {:ok, ^v} -> false
+        _ -> true
+      end
+    end)
+  end
+
+  defp handle_update(:ok, conn, _module) do
+    send_resp(conn, :no_content, "")
+  end
+
+  defp handle_update({:ok, data}, conn, _module) do
+    conn
+    |> put_resp_header("content-type", "text/html")
+    |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
+  end
+
+  defp handle_update({:ok, data, session}, conn, module) do
+    Session.add(conn.private.theater_session_token, diff_map(session, conn.private.plug_session))
+    handle_update({:ok, data}, conn, module)
+  end
+
+  defp handle_update({:error, reason}, conn, module) when is_atom(reason) do
+    flash_error(conn, module, reason)
+  end
+
+  defp handle_update({:error, reason}, conn, module) do
+    flash_error(conn, module, :bad_request, inspect(reason))
+  end
+
+  defp handle_update(_, conn, module) do
+    flash_error(conn, module, :internal_server_error)
+  end
+
+  defp handle_load({:ok, ast}, conn, _module) do
+    conn
+    |> put_resp_header("content-type", "text/html")
+    |> send_resp(:ok, Html.export(ast))
+  end
+
+  defp handle_load({:error, reason, session}, conn, module) do
+    Session.add(conn.private.theater_session_token, diff_map(session, conn.private.plug_session))
+    handle_load({:error, reason}, conn, module)
+  end
+
+  defp handle_load({:error, {:found, url}}, conn, module) do
+    conn
+    |> put_resp_header("location", url)
+    |> page_error(module, :found, url)
+  end
+
+  defp handle_load({:error, reason}, conn, module) when is_atom(reason) do
+    page_error(conn, module, reason)
+  end
+
+  defp handle_load({:error, reason}, conn, module) do
+    page_error(conn, module, :bad_request, inspect(reason))
+  end
+
+  defp handle_load(_, conn, module) do
+    page_error(conn, module, :internal_server_error)
   end
 end
