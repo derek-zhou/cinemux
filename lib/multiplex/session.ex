@@ -80,6 +80,8 @@ defmodule Multiplex.Session do
   @doc ~S"""
   add the key/value pair to be associated with the token
   """
+  def add(_token, []), do: :ok
+
   def add(token, keywords) do
     remove_keys(token, Keyword.keys(keywords))
     Enum.each(keywords, fn {key, value} -> ETS.insert(@ets_sessions, {token, key, value}) end)

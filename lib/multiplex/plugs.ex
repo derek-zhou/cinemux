@@ -31,8 +31,6 @@ defmodule Multiplex.Plugs do
 
       {:ok, token} ->
         session = token |> Session.get_or_load(opts) |> Map.new()
-        # flashs are used once
-        Session.remove(token, [:flash_info, :flash_error])
 
         # unlike in regular plug, we put all session into assigns directly
         session

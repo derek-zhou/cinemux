@@ -17,7 +17,11 @@ function add_content(content) {
     // content is a bunch of templates
     for (const current of content.children) {
 	if (current instanceof HTMLTemplateElement) {
-	    dom_fragments.set(current.getAttribute("id"), current.content.cloneNode(true));
+	    let id = current.getAttribute("id");
+	    if (id == "_head")
+		update_from_meta(current.content);
+	    else
+		dom_fragments.set(id, current.content.cloneNode(true));
 	} else {
 	    console.error("Unrecognized patch item: " + current);
 	}
@@ -25,13 +29,18 @@ function add_content(content) {
     repaint_dirty = true;
 }
 
+function update_from_meta(head) {
+    dom_version = meta_get(head, "x-dom-version") || dom_version;
+    theater_opened = meta_get(head, "x-theater-status") == "open";
+}
+
 function initial_paint() {
     let frag = extract_template(document.body);
     dom_fragments.set("_", frag);
     // extract is one time only
     should_extract_template = false;
-    dom_version = meta_get("x-dom-version") || dom_version;
-    theater_opened = meta_get("x-theater-status") == "open";
+    dom_version = meta_get(document.head, "x-dom-version") || dom_version;
+    theater_opened = meta_get(document.head, "x-theater-status") == "open";
     maybe_poll();
 }
 
@@ -86,8 +95,8 @@ function find_target_element(elem) {
 	return find_target_element(prev);
 }
 
-function meta_get(name) {
-    let meta = document.head.querySelector('meta[name="' + name + '"]');
+function meta_get(head, name) {
+    let meta = head.querySelector('meta[name="' + name + '"]');
     if (meta)
 	return meta.content;
     else
@@ -102,6 +111,12 @@ function force_repaint() {
     while (junk = document.body.firstChild)
 	junk.remove();
     document.body.appendChild(fragment.cloneNode(true));
+    set_title(dom_fragments.get("_"));
+}
+
+function set_title(title) {
+    if (title)
+	document.title = title;
 }
 
 function repaint() {
@@ -541,14 +556,12 @@ async function poll() {
     try {
 	let response = await fetch(request);
 	if (response.status == 200) {
-	    dom_version = response.headers.get("x-dom-version") || dom_version;
 	    let text = await response.text();
 	    let template = document.createElement("template");
 	    template.innerHTML = text;
 	    add_content(template.content);
 	    repaint();
 	    polling_in_progress = false;
-	    theater_opened = response.headers.get("x-theater-status") == "open";
 	    maybe_poll();
 	} else {
 	    console.error("Fetch failed with status: " + response.status );

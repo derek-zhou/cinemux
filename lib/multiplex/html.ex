@@ -136,6 +136,7 @@ defmodule Multiplex.Html do
   @doc ~S"""
   walk the AST and patch it with the input map
   """
+  def patch_ast(nil, ast), do: ast
   def patch_ast([], _map), do: []
   def patch_ast([h | l], map), do: [patch_ast(h, map) | patch_ast(l, map)]
   def patch_ast(str, _map) when is_binary(str), do: str
