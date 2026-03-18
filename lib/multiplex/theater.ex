@@ -6,7 +6,7 @@ defmodule Multiplex.Theater do
   @running_timeout 600_000
   @idle_timeout 10_000
 
-  alias Multiplex.{Theaters, TheaterSupervisor, Html, Seat, Theater, Scene}
+  alias Multiplex.{Theaters, TheaterSupervisor, Seat, Theater}
 
   require Logger
   use GenServer, restart: :transient
@@ -61,18 +61,6 @@ defmodule Multiplex.Theater do
   @callback render(assigns :: map) :: map
 
   @doc """
-  send the error status and message as a page
-  """
-  @callback page_error(conn :: Plug.Conn.t(), status :: atom, message :: String.t()) ::
-              Plug.Conn.t()
-
-  @doc """
-  send the error status and message as a flash
-  """
-  @callback flash_error(conn :: Plug.Conn.t(), status :: atom, message :: String.t()) ::
-              Plug.Conn.t()
-
-  @doc """
   Invoked to handle exit messages.
   return new_assigns or {new_assigns, new_status}, new_assigns could be :unchanged
   """
@@ -110,14 +98,14 @@ defmodule Multiplex.Theater do
   @callback init_flashes(theater :: t(), params :: map) :: term
 
   @doc """
-  Invoked before handle_post to clean up the flashes.
+  the list of keys to load from session
   """
-  @callback reset_flashes(seat :: Seat.t()) :: term
+  @callback read_session_keys() :: list
 
   @doc """
   the list of keys to save in session
   """
-  @callback session_keys() :: list
+  @callback write_session_keys() :: list
 
   @doc """
   return the module Scene
@@ -160,15 +148,9 @@ defmodule Multiplex.Theater do
   initial page load of the theater
   """
   def load(module, path_info, token, session, params) do
-    prev = module.previous()
-    loc = Gettext.get_locale()
-
-    with {:ok, ast} <- Scene,
-         load(prev, path_info, token, session, params),
-         :ok <- module.preflight(path_info, session),
-         {:ok, pid} <- join(module, path_info),
-         {:ok, map} <- GenServer.call(pid, {:load, token, session, params, loc}) do
-      {:ok, Html.patch_ast(ast, map)}
+    with :ok <- module.preflight(path_info, session),
+         {:ok, pid} <- join(module, path_info) do
+      GenServer.call(pid, {:load, token, session, params, Gettext.get_locale()})
     else
       error -> error
     end
@@ -177,10 +159,9 @@ defmodule Multiplex.Theater do
   @doc """
   polling of the theater
   """
-  def poll(module, path_info, token, session, version) do
-    with :ok <- module.preflight(path_info, session),
-         {:ok, pid} <- join(module, path_info) do
-      GenServer.call(pid, {:poll, token, session, Gettext.get_locale(), version}, :infinity)
+  def poll(path_info, token, version) do
+    with {:ok, pid} <- rejoin(path_info) do
+      GenServer.call(pid, {:poll, token, version}, :infinity)
     else
       error -> error
     end
@@ -192,7 +173,7 @@ defmodule Multiplex.Theater do
   def upload(module, path_info, token, session, body, attrs) do
     with :ok <- module.preflight(path_info, session),
          {:ok, pid} <- join(module, path_info) do
-      GenServer.cast(pid, {:upload, token, session, body, attrs, Gettext.get_locale()})
+      GenServer.call(pid, {:upload, token, session, body, attrs, Gettext.get_locale()})
     else
       error -> error
     end
@@ -204,7 +185,7 @@ defmodule Multiplex.Theater do
   def post(module, path_info, token, session, params) do
     with :ok <- module.preflight(path_info, session),
          {:ok, pid} <- join(module, path_info) do
-      GenServer.cast(pid, {:post, token, session, params, Gettext.get_locale()})
+      GenServer.call(pid, {:post, token, session, params, Gettext.get_locale()})
     else
       error -> error
     end
@@ -219,6 +200,18 @@ defmodule Multiplex.Theater do
     case Registry.lookup(Theaters, path) do
       [{pid, _}] -> {:ok, pid}
       _ -> module.start(path_info)
+    end
+  end
+
+  defp rejoin(path_info) do
+    path =
+      path_info
+      |> Enum.map(&["/", &1])
+      |> Enum.join()
+
+    case Registry.lookup(Theaters, path) do
+      [{pid, _}] -> {:ok, pid}
+      _ -> {:error, :gone}
     end
   end
 
@@ -268,23 +261,25 @@ defmodule Multiplex.Theater do
 
   @impl true
   def handle_call(
-        {:poll, token, session, locale, user_version},
+        {:poll, token, user_version},
         from,
         %__MODULE__{seats: seats} = state
       ) do
-    seat =
-      case Map.fetch(seats, token) do
-        {:ok, seat} -> Seat.update(seat, user_version, from)
-        :error -> state |> new_seat(session, locale) |> Seat.update(user_version, from)
-      end
+    case Map.fetch(seats, token) do
+      {:ok, seat} ->
+        seat = Seat.update(seat, user_version, from)
 
-    case Seat.valid_from(seat, state.version) do
-      nil ->
-        {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
+        case Seat.valid_from(seat, state.version) do
+          nil ->
+            {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
 
-      _ ->
-        {seat, diff} = Seat.diff_and_update_seat(seat, state)
-        {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
+          _ ->
+            {seat, diff} = Seat.diff_and_update_seat(seat, state)
+            {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
+        end
+
+      :error ->
+        {:reply, {:error, :gone}, state, timeout(state)}
     end
   end
 
@@ -292,16 +287,45 @@ defmodule Multiplex.Theater do
   def handle_call(
         {:load, token, session, params, locale},
         _from,
-        %__MODULE__{seats: seats, module: module} = state
+        %__MODULE__{seats: seats} = state
       ) do
-    seat =
-      case Map.fetch(seats, token) do
-        {:ok, seat} -> Seat.reload(seat, module.session_keys(), session, locale)
-        :error -> new_seat(state, session, locale, params)
-      end
-
+    seat = get_seat(state, token, session, locale, params)
     {seat, diff} = Seat.load_and_update_seat(seat, state)
     {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
+  end
+
+  @impl true
+  def handle_call(
+        {:post, token, session, params, locale},
+        _from,
+        %__MODULE__{status: :open, module: module, seats: seats} = state
+      ) do
+    seat = get_seat(state, token, session, locale)
+
+    {seat, state} =
+      params
+      |> module.handle_post(seat, state)
+      |> handle(seat, state)
+
+    session_diff = get_session_diff(module, seat.flashes)
+    {:reply, {:ok, session_diff}, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
+  end
+
+  @impl true
+  def handle_call(
+        {:upload, token, session, data, attrs, locale},
+        _from,
+        %__MODULE__{status: :open, module: module, seats: seats} = state
+      ) do
+    seat = get_seat(state, token, session, locale)
+
+    {seat, state} =
+      data
+      |> module.handle_upload(attrs, seat, state)
+      |> handle(seat, state)
+
+    session_diff = get_session_diff(module, seat.flashes)
+    {:reply, {:ok, session_diff}, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
   end
 
   @impl true
@@ -309,53 +333,6 @@ defmodule Multiplex.Theater do
     state = state |> show_one() |> reshow()
     {:noreply, state, timeout(state)}
   end
-
-  @impl true
-  def handle_cast(
-        {:post, token, session, params, locale},
-        %__MODULE__{status: :open, module: module, seats: seats} = state
-      ) do
-    seat =
-      case Map.fetch(seats, token) do
-        {:ok, seat} -> seat
-        :error -> new_seat(state, session, locale)
-      end
-
-    seat = Seat.flash(seat, module.reset_flashes(seat))
-
-    {seat, state} =
-      params
-      |> module.handle_post(seat, state)
-      |> handle(seat, state)
-
-    Seat.write_back(seat.flashes, module.session_keys(), session, token)
-    {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
-  end
-
-  @impl true
-  def handle_cast(
-        {:upload, token, session, data, attrs, locale},
-        %__MODULE__{status: :open, module: module, seats: seats} = state
-      ) do
-    seat =
-      case Map.fetch(seats, token) do
-        {:ok, seat} -> seat
-        :error -> new_seat(state, session, locale)
-      end
-
-    seat = Seat.flash(seat, module.reset_flashes(seat))
-
-    {seat, state} =
-      data
-      |> module.handle_upload(attrs, seat, state)
-      |> handle(seat, state)
-
-    Seat.write_back(seat.flashes, module.session_keys(), session, token)
-    {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
-  end
-
-  @impl true
-  def handle_cast(_msg, state), do: {:noreply, state, timeout(state)}
 
   defp handle({assigns, status}, state), do: force_assign(%{state | status: status}, assigns)
   defp handle(assigns, state), do: assign(state, assigns)
@@ -426,9 +403,24 @@ defmodule Multiplex.Theater do
   defp timeout(%__MODULE__{status: :open}), do: @running_timeout
   defp timeout(_), do: @idle_timeout
 
-  defp new_seat(%__MODULE__{module: module} = state, session, locale, params \\ %{}) do
-    state
-    |> module.init_flashes(params)
-    |> Seat.init(module.session_keys(), session, locale)
+  defp get_seat(
+         %__MODULE__{module: module, seats: seats} = state,
+         token,
+         session,
+         locale,
+         params \\ {}
+       ) do
+    case Map.fetch(seats, token) do
+      {:ok, seat} ->
+        Seat.reload(seat, module.read_session_keys(), session, locale)
+
+      :error ->
+        flashes = module.init_flashes(state, params)
+        Seat.init(flashes, module.read_session_keys(), session, locale)
+    end
+  end
+
+  defp get_session_diff(module, flashes) do
+    Enum.map(module.write_session_keys(), fn key -> {key, Map.get(flashes, key)} end)
   end
 end

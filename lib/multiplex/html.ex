@@ -62,7 +62,7 @@ defmodule Multiplex.Html do
   use ast map to produce a list of {key, iodata}
   """
   def make_patch(map) do
-    Enum.reduce(map, [], fn {key, ast}, list -> add_ast(list, key, ast) end)
+    Enum.reduce(map, [], fn {key, ast}, list -> add_ast(list, ast, key) end)
   end
 
   @doc ~S"""
@@ -140,6 +140,8 @@ defmodule Multiplex.Html do
   def patch_ast([], _map), do: []
   def patch_ast([h | l], map), do: [patch_ast(h, map) | patch_ast(l, map)]
   def patch_ast(str, _map) when is_binary(str), do: str
+  # nomalize 2 tuple to 3 tuple
+  def patch_ast({tag, content}, map), do: patch_ast({tag, content, []}, map)
 
   def patch_ast({:head, content, attrs}, %{"_head" => more_content}) do
     # head is appended
@@ -169,6 +171,11 @@ defmodule Multiplex.Html do
     end
   end
 
+  # shadow-div is a 3 or 4 tuple, normailize to 4-tuple
+  def patch_ast({:"shadow-div", styles, content}, map) do
+    patch_ast({:"shadow-div", styles, content, []}, map)
+  end
+
   def patch_ast({:"shadow-div", styles, content, attrs} = node, map) do
     # patch can replace the non-backup content
     id = Keyword.get(attrs, :id) || Keyword.get(attrs, :target)
@@ -179,7 +186,8 @@ defmodule Multiplex.Html do
     end
   end
 
-  def patch_ast(node, _map), do: node
+  def patch_ast({_, nil, _} = node, _map), do: node
+  def patch_ast({tag, content, attrs}, map), do: {tag, patch_ast(content, map), attrs}
 
   defp replace_content(old, new) when is_list(old) do
     case Enum.filter(old, fn each -> elem(each, 0) == :"backup-div" end) do

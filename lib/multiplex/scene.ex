@@ -9,30 +9,44 @@ defmodule Multiplex.Scene do
   @doc """
   handle a load from the user
   return
-  {:ok, ast} for a base layer html ast
-  {:ok, map} for a html patch as a map
-  {:error, reason, new_session} for an error and the updated session
+  {:ok, data} for a data to be used in redering
+  {:redirect, url, session_diff} for an redirect and the diff to update session
   {:error, reason} for an error
   """
   @callback handle_load(params :: map, path_info :: list, session :: map) ::
-              {:ok, ast :: list, session_diff :: list} | {:error, term}
+              {:ok, map} | {:error, term} | {:redirect, String.t(), list}
 
   @doc """
   handle a post from the user
   return
-  {:ok, map, new_session} for a html patch as a map, and the updated session
-  {:error, reason} for an error
+  {:ok, session_diff}
+  {:ok, data, rendering_func}
+  {:ok, data, rendering_func, session_diff}
+  {:error, reason}
   """
   @callback handle_post(params :: map, path_info :: list, session :: map) ::
-              {:ok, data :: list, new_session :: map} | {:error, term}
+              {:ok, list} | {:ok, map, fun} | {:ok, map, fun, list} | {:error, term}
 
   @doc """
   handle a upload from the user
-  {:ok, map, new_session} for a html patch as a map, and the updated session
-  {:error, reason} for an error
+  {:ok, session_diff}
+  {:ok, data, rendering_func}
+  {:ok, data, rendering_func, session_diff}
+  {:error, reason}
   """
   @callback handle_upload(data :: binary, attrs :: map, path_info :: list, session :: map) ::
-              {:ok, data :: list, new_session :: map} | {:error, term}
+              {:ok, list} | {:ok, map, fun} | {:ok, map, fun, list} | {:error, term}
+
+  @doc """
+  render the specific theater with assigns,
+  return a HTML AST for base layer or a map of HTML AST for upper layer
+  """
+  @callback render(assigns :: map) :: term | map
+
+  @doc """
+  the list of keys in session to be used in redering
+  """
+  @callback session_keys() :: list
 
   @doc """
   return the module Scene
@@ -47,58 +61,109 @@ defmodule Multiplex.Scene do
   @doc """
   initial page load of the scene
   return
-  {:ok, ast, new_session} for a html AST
+  {:ok, data} for a html AST (base layer) or a html AST map
+  {:redirect, url, session_diff} for a redirect to another url, with session diff
   {:error, reason} for an error
   """
-  def load(module, path_info, token, session, params) do
-    case module.previous() do
-      nil ->
-        module.handle_load(params, path_info, session)
+  def load(module, path_info, _token, session, params) do
+    case module.handle_load(params, path_info, session) do
+      {:ok, data} ->
+        map =
+          module
+          |> copy_session_keys(session)
+          |> merge(data)
+          |> module.render()
 
-      previous ->
-        case load(previous, path_info, token, session, params) do
-          {:ok, ast} ->
-            case module.handle_load(params, path_info, session) do
-              {:ok, map} -> {:ok, Html.patch_ast(ast, map)}
-              ret -> ret
-            end
+        {:ok, map}
 
-          ret ->
-            ret
-        end
+      ret ->
+        ret
     end
   end
 
   @doc """
-  scene does not support polling, stub to avoid error
+  scene does not support polling
   """
-  def poll(module, _, _, _, _), do: {:error, "Polling not supported for #{inspect(module)}"}
+  def poll(_, _, _), do: {:error, :not_acceptable}
 
   @doc """
   upload of opaque data to the scene
   return
-  {:ok, data, session} for a html patch, and update the session
+  {:ok, session_diff}
+  {:ok, data, session_diff}
   {:error, reason} for an error
   """
   def upload(module, path_info, _token, session, body, attrs) do
     case module.handle_upload(body, attrs, path_info, session) do
-      {:ok, map} -> {:ok, Html.make_patch(map)}
-      {:ok, map, session} -> {:ok, Html.make_patch(map), session}
-      error -> errlr
+      {:ok, session_diff} ->
+        {:ok, session_diff}
+
+      {:ok, data, rendering_func} ->
+        map =
+          module
+          |> copy_session_keys(session)
+          |> merge(data)
+          |> rendering_func.()
+
+        {:ok, Html.make_patch(map), []}
+
+      {:ok, data, rendering_func, session_diff} ->
+        map =
+          module
+          |> copy_session_keys(session)
+          |> merge(data)
+          |> rendering_func.()
+
+        {:ok, Html.make_patch(map), session_diff}
+
+      error ->
+        error
     end
   end
 
   @doc """
   form post to the scene
-  return
-  {:ok, data, session} for a html patch, and update the session
+  {:ok, session_diff}
+  {:ok, data, session_diff}
   {:error, reason} for an error
   """
   def post(module, path_info, _token, session, params) do
     case module.handle_post(params, path_info, session) do
-      {:ok, map} -> {:ok, Html.make_patch(map)}
-      {:ok, map, session} -> {:ok, Html.make_patch(map), session}
-      error -> error
+      {:ok, session_diff} ->
+        {:ok, session_diff}
+
+      {:ok, data, rendering_func} ->
+        map =
+          module
+          |> copy_session_keys(session)
+          |> merge(data)
+          |> rendering_func.()
+
+        {:ok, Html.make_patch(map), []}
+
+      {:ok, data, rendering_func, session_diff} ->
+        map =
+          module
+          |> copy_session_keys(session)
+          |> merge(data)
+          |> rendering_func.()
+
+        {:ok, Html.make_patch(map), session_diff}
+
+      error ->
+        error
     end
   end
+
+  defp copy_session_keys(module, session) do
+    Enum.reduce(module.session_keys(), %{}, fn key, assigns ->
+      case Map.fetch(session, key) do
+        {:ok, value} -> Map.put(assigns, key, value)
+        :error -> Map.put(assigns, key, nil)
+      end
+    end)
+  end
+
+  defp merge(map, nil), do: map
+  defp merge(map, struct), do: Map.merge(map, Map.delete(struct, :__struct__))
 end

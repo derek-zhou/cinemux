@@ -3,7 +3,7 @@ defmodule Multiplex.Seat do
   I provide functions to manage a seat of a theater
   """
 
-  alias Multiplex.{Html, Session, Theater, Seat}
+  alias Multiplex.{Html, Theater, Seat}
 
   @kept_histories 10
 
@@ -63,15 +63,6 @@ defmodule Multiplex.Seat do
   def terminate(nil), do: :ok
   def terminate(%__MODULE__{from: nil}), do: :ok
   def terminate(%__MODULE__{from: from}), do: GenServer.reply(from, {:error, :request_timeout})
-
-  def write_back(flashes, keys, session, token) do
-    diff =
-      keys
-      |> Enum.map(fn key -> {key, Map.get(flashes, key)} end)
-      |> Enum.reject(fn {key, value} -> value == Map.get(session, key) end)
-
-    unless diff == [], do: Session.add(token, diff)
-  end
 
   def valid_from(%__MODULE__{from: nil}, _version), do: nil
 

@@ -1,4 +1,25 @@
 defmodule Multiplex.Controller do
+  @moduledoc """
+  I am the plug adapter a Genserver that keep track of state and render into HTML of multiplex
+  I support 4 kinds of access, each with possible outcomes
+
+  1. initial page load (GET from the browser)
+      1. success, render HTML
+      2. redirect with session update
+      3. error
+
+  2. polling (GET from js)
+      1. success, render HTML
+      2. error
+
+  3. file upload  (POST from js with unfetched body params)
+      1. success with no content but with session update
+      2. success, render HTML with session update
+      3. error
+
+  4. form posting (POST from js), same possible outcomes as above
+  """
+
   import Plug.Conn
   alias Multiplex.{Html, Session}
 
@@ -17,24 +38,23 @@ defmodule Multiplex.Controller do
         module
       ) do
     module
-    |> module.kind().load(path_info, token, session, params)
-    |> handle_load(conn, module)
+    |> load(path_info, token, session, params)
+    |> handle_load(conn)
   end
 
   def call(
         %Plug.Conn{
           private: %{
             theater_session_token: token,
-            theater_access_type: :polling,
-            plug_session: session
+            theater_access_type: :polling
           },
           path_info: path_info
         } = conn,
         module
       ) do
-    module
-    |> module.kind().poll(path_info, token, session, get_dom_version(conn))
-    |> handle_update(conn, module)
+    path_info
+    |> module.kind().poll(token, get_dom_version(conn))
+    |> handle_poll(conn)
   end
 
   def call(
@@ -53,7 +73,7 @@ defmodule Multiplex.Controller do
 
     module
     |> module.kind().upload(path_info, token, session, body, attrs)
-    |> handle_update(conn, module)
+    |> handle_update(conn)
   end
 
   def call(
@@ -70,7 +90,7 @@ defmodule Multiplex.Controller do
       ) do
     module
     |> module.kind().post(path_info, token, session, params)
-    |> handle_update(conn, module)
+    |> handle_update(conn)
   end
 
   def init(options) do
@@ -86,21 +106,9 @@ defmodule Multiplex.Controller do
       {major, minor}
     else
       _ ->
-	Logger.error("Failed to get DOM version from headers")
-	{0, 0}
+        Logger.error("Failed to get DOM version from headers")
+        {0, 0}
     end
-  end
-
-  defp page_error(conn, module, status, message \\ "") do
-    conn
-    |> put_status(status)
-    |> module.page_error(status, message)
-  end
-
-  defp flash_error(conn, module, status, message \\ "") do
-    conn
-    |> put_status(status)
-    |> module.flash_error(status, message)
   end
 
   defp content_type(conn) do
@@ -125,68 +133,88 @@ defmodule Multiplex.Controller do
     %{type: type, subtype: subtype, filename: filename}
   end
 
-  defp diff_map(new, old) do
-    Enum.filter(new, fn {k, v} ->
-      case Map.fetch(old, k) do
-        {:ok, ^v} -> false
-        _ -> true
-      end
-    end)
-  end
-
-  defp handle_update(:ok, conn, _module) do
-    send_resp(conn, :no_content, "")
-  end
-
-  defp handle_update({:ok, data}, conn, _module) do
+  defp handle_poll({:ok, data}, conn) do
     conn
     |> put_resp_header("content-type", "text/html")
     |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
   end
 
-  defp handle_update({:ok, data, session}, conn, module) do
-    Session.add(conn.private.theater_session_token, diff_map(session, conn.private.plug_session))
-    handle_update({:ok, data}, conn, module)
+  defp handle_poll({:error, reason}, conn) when is_atom(reason) do
+    send_resp(conn, reason, to_string(reason))
   end
 
-  defp handle_update({:error, reason}, conn, module) when is_atom(reason) do
-    flash_error(conn, module, reason)
+  defp handle_poll({:error, reason}, conn) do
+    send_resp(conn, :bad_request, inspect(reason))
   end
 
-  defp handle_update({:error, reason}, conn, module) do
-    flash_error(conn, module, :bad_request, inspect(reason))
+  defp handle_poll(_, conn), do: send_resp(conn, :internal_server_error, "")
+
+  defp handle_update({:ok, session_diff}, conn) do
+    Session.add(conn.private.theater_session_token, session_diff)
+    send_resp(conn, :no_content, "")
   end
 
-  defp handle_update(_, conn, module) do
-    flash_error(conn, module, :internal_server_error)
+  defp handle_update({:ok, data, session_diff}, conn) do
+    Session.add(conn.private.theater_session_token, session_diff)
+
+    conn
+    |> put_resp_header("content-type", "text/html")
+    |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
   end
 
-  defp handle_load({:ok, ast}, conn, _module) do
+  defp handle_update({:error, reason}, conn) when is_atom(reason) do
+    send_resp(conn, reason, to_string(reason))
+  end
+
+  defp handle_update({:error, reason}, conn) do
+    send_resp(conn, :bad_request, inspect(reason))
+  end
+
+  defp handle_update(_, conn), do: send_resp(conn, :internal_server_error, "")
+
+  defp load(nil, _path_info, _token, _session, _params), do: {:ok, nil}
+
+  defp load(module, path_info, token, session, params) do
+    # possible returns see followed
+    case load(module.previous(), path_info, token, session, params) do
+      {:ok, ast} ->
+        case module.kind().load(module, path_info, token, session, params) do
+          {:ok, map} -> {:ok, Html.patch_ast(ast, map)}
+          ret -> ret
+        end
+
+      ret ->
+        ret
+    end
+  end
+
+  defp handle_load({:ok, ast}, conn) do
+    # successful load should not have side effects
     conn
     |> put_resp_header("content-type", "text/html")
     |> send_resp(:ok, Html.export(ast))
   end
 
-  defp handle_load({:error, reason, session}, conn, module) do
-    Session.add(conn.private.theater_session_token, diff_map(session, conn.private.plug_session))
-    handle_load({:error, reason}, conn, module)
-  end
+  defp handle_load(
+         {:redirect, url, session_diff},
+         %Plug.Conn{request_path: path, query_string: query} = conn
+       ) do
+    # only allow to change session when redirect and add referer for convenience
+    referer = "#{path}?#{query}"
+    Session.add(conn.private.theater_session_token, [{:referer, referer} | session_diff])
 
-  defp handle_load({:error, {:found, url}}, conn, module) do
     conn
     |> put_resp_header("location", url)
-    |> page_error(module, :found, url)
+    |> send_resp(:found, "")
   end
 
-  defp handle_load({:error, reason}, conn, module) when is_atom(reason) do
-    page_error(conn, module, reason)
+  defp handle_load({:error, reason}, conn) when is_atom(reason) do
+    send_resp(conn, reason, to_string(reason))
   end
 
-  defp handle_load({:error, reason}, conn, module) do
-    page_error(conn, module, :bad_request, inspect(reason))
+  defp handle_load({:error, reason}, conn) do
+    send_resp(conn, :bad_request, inspect(reason))
   end
 
-  defp handle_load(_, conn, module) do
-    page_error(conn, module, :internal_server_error)
-  end
+  defp handle_load(_, conn), do: send_resp(conn, :internal_server_error, "")
 end
