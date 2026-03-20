@@ -116,7 +116,7 @@ function force_repaint() {
     while (junk = document.body.firstChild)
 	junk.remove();
     document.body.appendChild(fragment.cloneNode(true));
-    set_title(dom_fragments.get("_"));
+    set_title(dom_fragments.get("_title"));
 }
 
 function set_title(title) {

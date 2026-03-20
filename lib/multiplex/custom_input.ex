@@ -1,16 +1,20 @@
 defmodule Multiplex.CustomInput do
   alias Multiplex.Html
 
-  def text(name, value \\ "", attrs \\ []) do
+  def text(name, value \\ nil, attrs \\ []) do
+    value = (value && Html.escape(value)) || ""
+
     [
-      {:input, nil, [{:type, "text"}, {:name, name}, {:value, Html.escape(value || "")} | attrs]},
+      {:input, nil, [{:type, "text"}, {:name, name}, {:value, value} | attrs]},
       {:"custom-input", []}
     ]
   end
 
-  def textarea(name, value \\ "", attrs \\ []) do
+  def textarea(name, value \\ nil, attrs \\ []) do
+    value = (value && Html.escape(value)) || []
+
     [
-      {:textarea, Html.escape(value || ""), [{:name, name} | attrs]},
+      {:textarea, value, [{:name, name} | attrs]},
       {:"custom-input", []}
     ]
   end
