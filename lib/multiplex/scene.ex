@@ -19,26 +19,26 @@ defmodule Multiplex.Scene do
   @doc """
   handle a post from the user
   return
-  {:ok, session_diff}
-  {:ok, data, rendering_func}
-  {:ok, data, rendering_func, session_diff}
+  {:ok, session_diff} to update session only
+  {:ok, data, session_diff} to send a html patch and update the session
+  {:redirect, url, session_diff} for an redirect and the diff to update session
   {:error, reason}
   """
   @callback handle_post(params :: map, path_info :: list, session :: map) ::
-              {:ok, list} | {:ok, map, fun} | {:ok, map, fun, list} | {:error, term}
+              {:ok, list} | {:ok, map, list} | {:redirect, String.t(), list} | {:error, term}
 
   @doc """
   handle a upload from the user
-  {:ok, session_diff}
-  {:ok, data, rendering_func}
-  {:ok, data, rendering_func, session_diff}
+  {:ok, session_diff} to update session only
+  {:ok, data, session_diff} to send a html patch and update the session
+  {:redirect, url, session_diff} for an redirect and the diff to update session
   {:error, reason}
   """
   @callback handle_upload(data :: binary, attrs :: map, path_info :: list, session :: map) ::
-              {:ok, list} | {:ok, map, fun} | {:ok, map, fun, list} | {:error, term}
+              {:ok, list} | {:ok, map, list} | {:redirect, String.t(), list} | {:error, term}
 
   @doc """
-  render the specific theater with assigns,
+  render the specific scene with assigns,
   return a HTML AST for base layer or a map of HTML AST for upper layer
   """
   @callback render(assigns :: map) :: term | map
@@ -98,21 +98,12 @@ defmodule Multiplex.Scene do
       {:ok, session_diff} ->
         {:ok, session_diff}
 
-      {:ok, data, rendering_func} ->
+      {:ok, data, session_diff} ->
         map =
           module
           |> copy_session_keys(session)
           |> merge(data)
-          |> rendering_func.()
-
-        {:ok, Html.make_patch(map), []}
-
-      {:ok, data, rendering_func, session_diff} ->
-        map =
-          module
-          |> copy_session_keys(session)
-          |> merge(data)
-          |> rendering_func.()
+          |> module.render()
 
         {:ok, Html.make_patch(map), session_diff}
 
@@ -132,21 +123,12 @@ defmodule Multiplex.Scene do
       {:ok, session_diff} ->
         {:ok, session_diff}
 
-      {:ok, data, rendering_func} ->
+      {:ok, data, session_diff} ->
         map =
           module
           |> copy_session_keys(session)
           |> merge(data)
-          |> rendering_func.()
-
-        {:ok, Html.make_patch(map), []}
-
-      {:ok, data, rendering_func, session_diff} ->
-        map =
-          module
-          |> copy_session_keys(session)
-          |> merge(data)
-          |> rendering_func.()
+          |> module.render()
 
         {:ok, Html.make_patch(map), session_diff}
 

@@ -15,13 +15,14 @@ defmodule Multiplex.Controller do
   3. file upload  (POST from js with unfetched body params)
       1. success with no content but with session update
       2. success, render HTML with session update
-      3. error
+      3. redirect with session update
+      4. error
 
   4. form posting (POST from js), same possible outcomes as above
   """
 
   import Plug.Conn
-  alias Multiplex.{Html, Session}
+  alias Multiplex.{Html, Plugs}
 
   require Logger
 
@@ -150,14 +151,29 @@ defmodule Multiplex.Controller do
   defp handle_poll(_, conn), do: send_resp(conn, :internal_server_error, "")
 
   defp handle_update({:ok, session_diff}, conn) do
-    Session.add(conn.private.theater_session_token, session_diff)
-    send_resp(conn, :no_content, "")
+    conn
+    |> Plugs.update_session(session_diff)
+    |> send_resp(:no_content, "")
   end
 
   defp handle_update({:ok, data, session_diff}, conn) do
-    Session.add(conn.private.theater_session_token, session_diff)
+    conn
+    |> Plugs.update_session(session_diff)
+    |> put_resp_header("content-type", "text/html")
+    |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
+  end
+
+  defp handle_update(
+         {:redirect, url, session_diff},
+         %Plug.Conn{request_path: path, query_string: query} = conn
+       ) do
+    # add referer for convenience
+    referer = "#{path}?#{query}"
+    # send a custom meta and let js to do the redirect
+    data = [{"_head", {:meta, nil, name: "x-redirect-location", content: Html.escape(url)}}]
 
     conn
+    |> Plugs.update_session([{:referer, referer} | session_diff])
     |> put_resp_header("content-type", "text/html")
     |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
   end
@@ -201,9 +217,9 @@ defmodule Multiplex.Controller do
        ) do
     # only allow to change session when redirect and add referer for convenience
     referer = "#{path}?#{query}"
-    Session.add(conn.private.theater_session_token, [{:referer, referer} | session_diff])
 
     conn
+    |> Plugs.update_session([{:referer, referer} | session_diff])
     |> put_resp_header("location", url)
     |> send_resp(:found, "")
   end

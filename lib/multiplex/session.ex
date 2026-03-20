@@ -70,33 +70,31 @@ defmodule Multiplex.Session do
   def clean_up(token), do: GenServer.cast(__MODULE__, {:enqueue, token})
 
   @doc ~S"""
-  add the key/value pair to be associated with the token
+  for each of the {key, value} pair in the keyword list, update the session.
+  If the value is nil, delete the key. If the key is :user, also update the storage module
   """
-  def put(token, key, value) do
-    remove_key(token, key)
-    ETS.insert(@ets_sessions, {token, key, value})
-  end
+  def update(_token, [], _storage_module), do: :ok
 
-  @doc ~S"""
-  add the key/value pair to be associated with the token
-  """
-  def add(_token, []), do: :ok
-
-  def add(token, keywords) do
+  def update(token, keywords, storage_module) do
     remove_keys(token, Keyword.keys(keywords))
-    Enum.each(keywords, fn {key, value} -> ETS.insert(@ets_sessions, {token, key, value}) end)
+
+    Enum.each(keywords, fn
+      {:user, nil} ->
+        if storage_module, do: storage_module.logout(token), else: :ok
+
+      {:user, user} ->
+        if storage_module, do: storage_module.login(token, user), else: :ok
+        ETS.insert(@ets_sessions, {token, :user, user})
+
+      {_key, nil} ->
+        :ok
+
+      {key, value} ->
+        ETS.insert(@ets_sessions, {token, key, value})
+    end)
   end
 
-  @doc ~S"""
-  remove the key/value pair to be associated with the token
-  """
-  def remove(token, keys) when is_list(keys), do: remove_keys(token, keys)
-  def remove(token, key), do: remove_key(token, key)
-
-  @doc ~S"""
-  remove all key/value pair associated with the token
-  """
-  def delete(token), do: ETS.delete(@ets_sessions, token)
+  defp delete(token), do: ETS.delete(@ets_sessions, token)
 
   @doc ~S"""
   get all the key/value pair associated with the token, return a keyword list of {key, value}
@@ -108,30 +106,14 @@ defmodule Multiplex.Session do
   end
 
   @doc ~S"""
-  get all the key/value pair associated with the token, return a list of 3 tuple:
-  token, key, value. If token does not exist in ETS, call the backup and cache it
+  get all the key/value pair associated with the token
+  If token does not exist in ETS, call the backup and cache it
   """
-  def get_or_load(token, opts) do
+  def get_or_load(token, storage_module) do
     case get(token) do
-      [] -> load(token, Keyword.get(opts, :session_storage))
+      [] -> load(token, storage_module)
       list -> list
     end
-  end
-
-  @doc ~S"""
-  associate user with token
-  """
-  def login(token, user, storage_module) do
-    add(token, user: user)
-    if storage_module, do: storage_module.login(token, user), else: :ok
-  end
-
-  @doc ~S"""
-  dis-associate the user from token
-  """
-  def logout(token, storage_module) do
-    remove(token, :user)
-    if storage_module, do: storage_module.logout(token), else: :ok
   end
 
   defp load(token, storage_module) do
@@ -156,19 +138,6 @@ defmodule Multiplex.Session do
     @ets_sessions
     |> ETS.lookup(token)
     |> Enum.any?(fn item -> elem(item, 1) == key end)
-  end
-
-  defp remove_key(token, key) do
-    case ETS.lookup(@ets_sessions, token) do
-      [] ->
-        :ok
-
-      old_sessions ->
-        Enum.each(old_sessions, fn
-          {_token, ^key, _value} = object -> ETS.delete_object(@ets_sessions, object)
-          _ -> :ok
-        end)
-    end
   end
 
   defp remove_keys(_token, []), do: :ok

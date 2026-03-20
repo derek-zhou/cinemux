@@ -30,6 +30,11 @@ function add_content(content) {
 }
 
 function update_from_meta(head) {
+    let redirect_location = meta_get(head, "x-redirect-location");
+    if (redirect_location) {
+	console.log("redirecting to " + redirect_location);
+	location = redirect_location;
+    }
     dom_version = meta_get(head, "x-dom-version") || dom_version;
     theater_opened = meta_get(head, "x-theater-status") == "open";
 }
@@ -476,11 +481,7 @@ async function cb_request(prev, request, elem) {
 	repaint();
 	maybe_poll();
 	return;
-    } else if (response.status == 204) {
-	let redirect_location = response.headers.get("x-redirect-location");
-	if (redirect_location)
-	    location = redirect_location;
-    } else {
+    } else if (response.status != 204) {
 	console.error("Custom request failed");
     }
     progressBar.remove();

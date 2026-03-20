@@ -19,6 +19,8 @@ defmodule Multiplex.Plugs do
   fetch session and put them into assigns
   """
   def make_session(conn, opts) do
+    storage_module = Keyword.get(opts, :session_storage)
+
     case Map.fetch(conn.cookies, @session_key) do
       :error ->
         token = new_token()
@@ -27,33 +29,18 @@ defmodule Multiplex.Plugs do
         |> put_private(:theater_session_token, token)
         |> put_private(:plug_session_fetch, :done)
         |> put_private(:plug_session, %{})
+        |> put_private(:plug_session_storage, storage_module)
         |> register_before_send(&set_session_cookie/1)
 
       {:ok, token} ->
-        session = token |> Session.get_or_load(opts) |> Map.new()
+        session = token |> Session.get_or_load(storage_module) |> Map.new()
 
         # unlike in regular plug, we put all session into assigns directly
-        session
-        |> Enum.reduce(conn, fn {key, value}, conn -> assign(conn, key, value) end)
+        conn
         |> put_private(:theater_session_token, token)
         |> put_private(:plug_session_fetch, :done)
         |> put_private(:plug_session, session)
-    end
-  end
-
-  @doc """
-  Validate that the required headers are there. An action can be GET or POST from XHR
-  """
-  def validate_action(conn, _opts) do
-    origin = conn |> get_req_header("origin") |> List.first()
-    xrw = conn |> get_req_header("x-requested-with") |> List.first()
-
-    cond do
-      xrw != "XMLHttpRequest" -> forbidden(conn)
-      conn.method in @unprotected_methods -> conn
-      is_nil(origin) -> forbidden(conn)
-      !origin_allowed?(conn, URI.parse(origin)) -> forbidden(conn)
-      true -> conn
+        |> put_private(:plug_session_storage, storage_module)
     end
   end
 
@@ -109,56 +96,18 @@ defmodule Multiplex.Plugs do
   defp new_token(), do: Base.encode64(:crypto.strong_rand_bytes(96))
 
   @doc """
-  stash a value in both assign and session
+  update session with diff, return conn
   """
-  def stash(%Plug.Conn{private: %{theater_session_token: token}} = conn, keywords) do
-    Session.add(token, keywords)
-    Enum.reduce(keywords, conn, fn {key, value}, conn -> assign(conn, key, value) end)
-  end
-
-  def stash(%Plug.Conn{private: %{theater_session_token: token}} = conn, key, value) do
-    Session.add(token, [{key, value}])
-    assign(conn, key, value)
-  end
-
-  @doc """
-  delete keys from session
-  """
-  def unstash(%Plug.Conn{private: %{theater_session_token: token}} = conn, keys) do
-    Session.remove(token, keys)
-    conn
-  end
-
-  @doc """
-  login a user
-  """
-  def login(
-        %Plug.Conn{private: %{theater_session_token: token}} = conn,
-        user,
-        storage_module \\ nil
+  def update_session(
+        %Plug.Conn{
+          private: %{
+            theater_session_token: token,
+            plug_session_storage: storage_module
+          }
+        } = conn,
+        session_diff
       ) do
-    Session.login(token, user, storage_module)
-    assign(conn, :user, user)
-  end
-
-  @doc """
-  logout a user
-  """
-  def logout(
-        %Plug.Conn{private: %{theater_session_token: token}} = conn,
-        storage_module \\ nil
-      ) do
-    Session.logout(token, storage_module)
-    unassign(conn, :user)
-  end
-
-  def unassign(conn, key), do: %{conn | assigns: Map.delete(conn.assigns, key)}
-
-  def merge_assign(conn, map), do: %{conn | assigns: Map.merge(conn.assigns, map)}
-
-  def client_redirect(conn, location) do
+    Session.update(token, session_diff, storage_module)
     conn
-    |> put_resp_header("x-redirect-location", location)
-    |> send_resp(:no_content, "")
   end
 end

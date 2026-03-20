@@ -138,62 +138,83 @@ defmodule Multiplex.Html do
   """
   def patch_ast(nil, ast), do: ast
   def patch_ast([], _map), do: []
-  def patch_ast([h | l], map), do: [patch_ast(h, map) | patch_ast(l, map)]
+  def patch_ast([h | t], map), do: [patch_ast(h, map) | patch_ast(t, map)]
   def patch_ast(str, _map) when is_binary(str), do: str
-  # nomalize 2 tuple to 3 tuple
-  def patch_ast({tag, content}, map), do: patch_ast({tag, content, []}, map)
 
-  def patch_ast({:head, content, attrs}, %{"_head" => more_content}) do
+  def patch_ast({:head, content}, %{"_head" => more_content} = map) do
     # head is appended
-    {:head, [content | more_content], attrs}
+    content = [content | List.wrap(more_content)]
+    {:head, patch_ast(content, map)}
+  end
+
+  def patch_ast({:head, content, attrs}, %{"_head" => more_content} = map) do
+    # can head have attributes?
+    content = [content | List.wrap(more_content)]
+    {:head, patch_ast(content, map), attrs}
+  end
+
+  def patch_ast({:title, _title}, %{"_title" => title}) do
+    # patch can replace the title
+    {:title, title}
   end
 
   def patch_ast({:title, _title, attrs}, %{"_title" => title}) do
-    # patch can replace the title
+    # can title have attributes?
     {:title, title, attrs}
   end
 
-  def patch_ast({:"backup-div", _content, [id: id]} = node, map) do
+  def patch_ast({:"backup-div", content, attrs}, map) do
+    id = Keyword.get(attrs, :id)
+
     # patch can replace the content
-    case Map.fetch(map, id) do
-      :error -> node
-      {:ok, content} -> {:"backup-div", content, [id: id]}
-    end
+    content =
+      case Map.fetch(map, id) do
+        :error -> content
+        {:ok, content} -> content
+      end
+
+    {:"backup-div", patch_ast(content, map), attrs}
   end
 
-  def patch_ast({:"splice-div", content, attrs} = node, map) do
+  def patch_ast({:"splice-div", content, attrs}, map) do
     # patch can replace the non-backup content
     id = Keyword.get(attrs, :id) || Keyword.get(attrs, :target)
 
-    case Map.fetch(map, id) do
-      :error -> node
-      {:ok, new_content} -> {:"splice-div", replace_content(content, new_content), attrs}
-    end
+    content =
+      case Map.fetch(map, id) do
+        :error -> content
+        {:ok, new_content} -> replace_content(content, new_content)
+      end
+
+    {:"splice-div", patch_ast(content, map), attrs}
   end
 
-  # shadow-div is a 3 or 4 tuple, normailize to 4-tuple
-  def patch_ast({:"shadow-div", styles, content}, map) do
-    patch_ast({:"shadow-div", styles, content, []}, map)
-  end
-
-  def patch_ast({:"shadow-div", styles, content, attrs} = node, map) do
+  def patch_ast({:"shadow-div", styles, content, attrs}, map) do
     # patch can replace the non-backup content
     id = Keyword.get(attrs, :id) || Keyword.get(attrs, :target)
 
-    case Map.fetch(map, id) do
-      :error -> node
-      {:ok, new_content} -> {:"shadow-div", styles, replace_content(content, new_content), attrs}
-    end
+    content =
+      case Map.fetch(map, id) do
+        :error -> content
+        {:ok, new_content} -> replace_content(content, new_content)
+      end
+
+    {:"shadow-div", styles, patch_ast(content, map), attrs}
   end
 
+  def patch_ast({_, nil} = node, _map), do: node
   def patch_ast({_, nil, _} = node, _map), do: node
+  def patch_ast({tag, content}, map), do: {tag, patch_ast(content, map)}
   def patch_ast({tag, content, attrs}, map), do: {tag, patch_ast(content, map), attrs}
 
   defp replace_content(old, new) when is_list(old) do
-    case Enum.filter(old, fn each -> elem(each, 0) == :"backup-div" end) do
-      [] -> new
-      backups -> [new | backups]
-    end
+    backups =
+      Enum.filter(old, fn
+        each when is_tuple(each) -> elem(each, 0) == :"backup-div"
+        _ -> false
+      end)
+
+    [new | backups]
   end
 
   defp replace_content(_old, new), do: new
