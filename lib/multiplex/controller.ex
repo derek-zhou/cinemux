@@ -163,17 +163,12 @@ defmodule Multiplex.Controller do
     |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
   end
 
-  defp handle_update(
-         {:redirect, url, session_diff},
-         %Plug.Conn{request_path: path, query_string: query} = conn
-       ) do
-    # add referer for convenience
-    referer = "#{path}?#{query}"
+  defp handle_update({:redirect, url, session_diff}, conn) do
     # send a custom meta and let js to do the redirect
     data = [{"_head", {:meta, nil, name: "x-redirect-location", content: Html.escape(url)}}]
 
     conn
-    |> Plugs.update_session([{:referer, referer} | session_diff])
+    |> Plugs.update_session(session_diff)
     |> put_resp_header("content-type", "text/html")
     |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
   end
@@ -216,7 +211,12 @@ defmodule Multiplex.Controller do
          %Plug.Conn{request_path: path, query_string: query} = conn
        ) do
     # only allow to change session when redirect and add referer for convenience
-    referer = "#{path}?#{query}"
+    referer =
+      case query do
+        nil -> path
+        "" -> path
+        _ -> "#{path}?#{query}"
+      end
 
     conn
     |> Plugs.update_session([{:referer, referer} | session_diff])
