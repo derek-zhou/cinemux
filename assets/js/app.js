@@ -143,6 +143,7 @@ function perform_actions(e) {
 	focused.blur();
     user_input_dirty_count = 0;
     repaint();
+    maybe_poll();
 }
 
 function highlight(elem) {
@@ -297,6 +298,7 @@ class CustomInput extends HTMLElement {
 	    if (elem.value == this.initial_value && user_input_dirty_count > 0) {
 		user_input_dirty_count --;
 		repaint();
+		maybe_poll();
 	    }
 	    break;
 	}
@@ -477,6 +479,7 @@ async function cb_request(prev, request, elem) {
 	add_content(template.content);
 	// will destroy body, se we don't care aabout progress bar and disable element
 	repaint();
+	maybe_poll();
 	return;
     } else if (response.status != 204) {
 	console.error("Custom request failed");
@@ -489,10 +492,7 @@ function get_request(href) {
     return new Request(href, {
 	mode: "same-origin",
 	cache: "no-store",
-	headers: {
-	    "x-requested-with": "XMLHttpRequest",
-	    "x-dom-version": dom_version
-	},
+	headers: {"x-requested-with": "XMLHttpRequest"},
 	credentials: "same-origin"
     });
 }
@@ -503,10 +503,7 @@ function post_request(href, data) {
 	body: data,
 	mode: "same-origin",
 	cache: "no-store",
-	headers: {
-	    "x-requested-with": "XMLHttpRequest",
-	    "x-dom-version": dom_version
-	},
+	headers: {"x-requested-with": "XMLHttpRequest"},
 	credentials: "same-origin"
     });
 }
@@ -530,21 +527,8 @@ function upload_request(href, file) {
 	cache: "no-store",
 	headers: {
 	    "x-requested-with": "XMLHttpRequest",
-	    "x-dom-version": dom_version,
 	    "Content-Type": mime,
 	    "x-upload-file-name": filename
-	},
-	credentials: "same-origin"
-    });
-}
-
-function poll_request(href) {
-    return new Request(href, {
-	mode: "same-origin",
-	cache: "no-store",
-	headers: {
-	    "x-requested-with": "XMLHttpRequest",
-	    "x-dom-version": dom_version
 	},
 	credentials: "same-origin"
     });
@@ -564,7 +548,12 @@ function upload(href, file, elem) {
 
 async function poll() {
     polling_in_progress = true;
-    let request = poll_request(location);
+    let request = new Request(location, {
+	mode: "same-origin",
+	cache: "no-store",
+	headers: {"x-requested-with": "XMLHttpRequest", "x-dom-version": dom_version},
+	credentials: "same-origin"
+    });
     try {
 	let response = await fetch(request);
 	if (response.status == 200) {
@@ -575,10 +564,10 @@ async function poll() {
 	    repaint();
 	    polling_in_progress = false;
 	    maybe_poll();
-	} else if (response.status != 204) {
+	} else {
 	    console.error("Fetch failed with status: " + response.status );
+	    polling_in_progress = false;
 	}
-	polling_in_progress = false;
     } catch (err) {
 	console.error("Fetch failed with error: " + err );
 	polling_in_progress = false;

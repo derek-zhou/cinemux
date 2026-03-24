@@ -170,10 +170,10 @@ defmodule Multiplex.Theater do
   @doc """
   upload of opaque data to the theater
   """
-  def upload(module, path_info, token, version, session, body, attrs) do
+  def upload(module, path_info, token, session, body, attrs) do
     with :ok <- module.preflight(path_info, session),
          {:ok, pid} <- join(module, path_info) do
-      GenServer.call(pid, {:upload, token, version, session, body, attrs, Gettext.get_locale()})
+      GenServer.call(pid, {:upload, token, session, body, attrs, Gettext.get_locale()})
     else
       error -> error
     end
@@ -182,10 +182,10 @@ defmodule Multiplex.Theater do
   @doc """
   form post to the theater
   """
-  def post(module, path_info, token, version, session, params) do
+  def post(module, path_info, token, session, params) do
     with :ok <- module.preflight(path_info, session),
          {:ok, pid} <- join(module, path_info) do
-      GenServer.call(pid, {:post, token, version, session, params, Gettext.get_locale()})
+      GenServer.call(pid, {:post, token, session, params, Gettext.get_locale()})
     else
       error -> error
     end
@@ -296,44 +296,36 @@ defmodule Multiplex.Theater do
 
   @impl true
   def handle_call(
-        {:post, token, user_version, session, params, locale},
+        {:post, token, session, params, locale},
         _from,
         %__MODULE__{status: :open, module: module, seats: seats} = state
       ) do
-    seat =
-      state
-      |> get_seat(token, session, locale)
-      |> Seat.update(user_version, nil)
+    seat = get_seat(state, token, session, locale)
 
     {seat, state} =
       params
       |> module.handle_post(seat, state)
       |> handle(seat, state)
 
-    sdiff = get_session_diff(module, seat.flashes)
-    {seat, diff} = Seat.diff_and_update_seat(seat, state)
-    {:reply, {:ok, diff, sdiff}, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
+    session_diff = get_session_diff(module, seat.flashes)
+    {:reply, {:ok, session_diff}, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
   end
 
   @impl true
   def handle_call(
-        {:upload, token, user_version, session, data, attrs, locale},
+        {:upload, token, session, data, attrs, locale},
         _from,
         %__MODULE__{status: :open, module: module, seats: seats} = state
       ) do
-    seat =
-      state
-      |> get_seat(token, session, locale)
-      |> Seat.update(user_version, nil)
+    seat = get_seat(state, token, session, locale)
 
     {seat, state} =
       data
       |> module.handle_upload(attrs, seat, state)
       |> handle(seat, state)
 
-    sdiff = get_session_diff(module, seat.flashes)
-    {seat, diff} = Seat.diff_and_update_seat(seat, state)
-    {:reply, {:ok, diff, sdiff}, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
+    session_diff = get_session_diff(module, seat.flashes)
+    {:reply, {:ok, session_diff}, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
   end
 
   @impl true

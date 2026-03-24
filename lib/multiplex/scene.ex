@@ -93,7 +93,7 @@ defmodule Multiplex.Scene do
   {:ok, data, session_diff}
   {:error, reason} for an error
   """
-  def upload(module, path_info, _token, _version, session, body, attrs) do
+  def upload(module, path_info, _token, session, body, attrs) do
     case module.handle_upload(body, attrs, path_info, session) do
       {:ok, session_diff} ->
         {:ok, session_diff}
@@ -118,7 +118,7 @@ defmodule Multiplex.Scene do
   {:ok, data, session_diff}
   {:error, reason} for an error
   """
-  def post(module, path_info, _token, _version, session, params) do
+  def post(module, path_info, _token, session, params) do
     case module.handle_post(params, path_info, session) do
       {:ok, session_diff} ->
         {:ok, session_diff}

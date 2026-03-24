@@ -36,11 +36,6 @@ defmodule Multiplex.Seat do
     %{seat | from: from, user_version: version}
   end
 
-  def update(%__MODULE__{from: old} = seat, version, nil) do
-    GenServer.reply(old, {:error, :no_content})
-    %{seat | from: nil, user_version: version}
-  end
-
   def update(%__MODULE__{from: old} = seat, version, from) do
     GenServer.reply(old, {:error, :conflict})
     %{seat | from: from, user_version: version}
