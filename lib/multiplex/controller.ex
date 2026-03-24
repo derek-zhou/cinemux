@@ -73,7 +73,7 @@ defmodule Multiplex.Controller do
     attrs = get_upload_attrs(conn)
 
     module
-    |> module.kind().upload(path_info, token, session, body, attrs)
+    |> module.kind().upload(path_info, token, get_dom_version(conn), session, body, attrs)
     |> handle_update(conn)
   end
 
@@ -90,7 +90,7 @@ defmodule Multiplex.Controller do
         module
       ) do
     module
-    |> module.kind().post(path_info, token, session, params)
+    |> module.kind().post(path_info, token, get_dom_version(conn), session, params)
     |> handle_update(conn)
   end
 
