@@ -564,6 +564,9 @@ async function poll() {
 	    repaint();
 	    polling_in_progress = false;
 	    maybe_poll();
+	} else if (response.status == 204) {
+	    polling_in_progress = false;
+	    maybe_poll();
 	} else {
 	    console.error("Fetch failed with status: " + response.status );
 	    polling_in_progress = false;

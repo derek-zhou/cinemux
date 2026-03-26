@@ -3,7 +3,9 @@ defmodule Multiplex.Theater do
   I am a Genserver that keep track of state and render into HTML
   """
 
+  # make polling timeout somewhat smaller than running timeout to keep theater running
   @running_timeout 600_000
+  @polling_timeout 540_000
   @idle_timeout 10_000
 
   alias Multiplex.{Theaters, TheaterSupervisor, Seat, Theater}
@@ -150,7 +152,12 @@ defmodule Multiplex.Theater do
   def load(module, path_info, token, session, params) do
     with :ok <- module.preflight(path_info, session),
          {:ok, pid} <- join(module, path_info) do
-      GenServer.call(pid, {:load, token, session, params, Gettext.get_locale()})
+      try do
+        GenServer.call(pid, {:load, token, session, params, Gettext.get_locale()})
+      catch
+        :exit, {:noproc, _} -> {:error, :gone}
+        _kind, _value -> {:error, :internal_server_error}
+      end
     else
       error -> error
     end
@@ -161,7 +168,13 @@ defmodule Multiplex.Theater do
   """
   def poll(path_info, token, version) do
     with {:ok, pid} <- rejoin(path_info) do
-      GenServer.call(pid, {:poll, token, version}, :infinity)
+      try do
+        GenServer.call(pid, {:poll, token, version}, @polling_timeout)
+      catch
+        :exit, {:timeout, _} -> {:error, :no_content}
+        :exit, {:noproc, _} -> {:error, :gone}
+        _kind, _value -> {:error, :internal_server_error}
+      end
     else
       error -> error
     end
@@ -173,7 +186,12 @@ defmodule Multiplex.Theater do
   def upload(module, path_info, token, session, body, attrs) do
     with :ok <- module.preflight(path_info, session),
          {:ok, pid} <- join(module, path_info) do
-      GenServer.call(pid, {:upload, token, session, body, attrs, Gettext.get_locale()})
+      try do
+        GenServer.call(pid, {:upload, token, session, body, attrs, Gettext.get_locale()})
+      catch
+        :exit, {:noproc, _} -> {:error, :gone}
+        _kind, _value -> {:error, :internal_server_error}
+      end
     else
       error -> error
     end
@@ -185,7 +203,12 @@ defmodule Multiplex.Theater do
   def post(module, path_info, token, session, params) do
     with :ok <- module.preflight(path_info, session),
          {:ok, pid} <- join(module, path_info) do
-      GenServer.call(pid, {:post, token, session, params, Gettext.get_locale()})
+      try do
+        GenServer.call(pid, {:post, token, session, params, Gettext.get_locale()})
+      catch
+        :exit, {:noproc, _} -> {:error, :gone}
+        _kind, _value -> {:error, :internal_server_error}
+      end
     else
       error -> error
     end

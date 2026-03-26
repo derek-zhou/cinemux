@@ -62,7 +62,7 @@ defmodule Multiplex.Seat do
 
   def terminate(nil), do: :ok
   def terminate(%__MODULE__{from: nil}), do: :ok
-  def terminate(%__MODULE__{from: from}), do: GenServer.reply(from, {:error, :request_timeout})
+  def terminate(%__MODULE__{from: from}), do: GenServer.reply(from, {:error, :gone})
 
   def valid_from(%__MODULE__{from: nil}, _version), do: nil
 
