@@ -84,7 +84,7 @@ defmodule Multiplex.Scene do
   @doc """
   scene does not support polling
   """
-  def poll(_, _, _), do: {:error, :not_acceptable}
+  def poll(_, _, _, _), do: {:error, :not_acceptable}
 
   @doc """
   upload of opaque data to the scene

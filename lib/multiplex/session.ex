@@ -1,160 +1,21 @@
 defmodule Multiplex.Session do
   @moduledoc """
-  handle session managements in the ets
+  behaviour module for session managements
   """
-
-  alias :ets, as: ETS
-  use GenServer
-  require Logger
-  @ets_sessions Multiplex.Sessions
-  @background_delay 3600
-
-  defstruct stack: [], queue: [], epoch: nil
 
   @doc """
-  login the user to the token in the persistent storage
+  see if the session associated with the token is worthy to set as a cookie
   """
-  @callback login(token :: binary, user :: term) :: :ok
-
-  @doc """
-  logout the user from the token in the persistent storage
-  """
-  @callback logout(token :: binary) :: :ok
-
-  @doc """
-  load the user sessions as a keyword list from the persistent storage
-  """
-  @callback load(token :: binary) :: list
-
-  # client
-
-  @doc false
-  def start_link(default) when is_list(default) do
-    GenServer.start_link(__MODULE__, default, name: __MODULE__)
-  end
-
-  @impl true
-  def init(_) do
-    ETS.new(@ets_sessions, [:duplicate_bag, :named_table, :public])
-    {:ok, %__MODULE__{epoch: NaiveDateTime.utc_now()}}
-  end
-
-  @impl true
-  def handle_cast(
-        {:enqueue, token},
-        %__MODULE__{queue: queue, stack: stack, epoch: epoch} = state
-      ) do
-    now = NaiveDateTime.utc_now()
-
-    if NaiveDateTime.diff(now, epoch) < @background_delay do
-      {:noreply, %{state | stack: [token | stack]}}
-    else
-      counter =
-        Enum.reduce(queue, 0, fn token, counter ->
-          if has_key?(token, :user) do
-            counter
-          else
-            delete(token)
-            counter + 1
-          end
-        end)
-
-      Logger.info("Multiplex.Session: #{counter} session key dropped")
-      {:noreply, %{state | queue: [token | stack], stack: [], epoch: now}, :hibernate}
-    end
-  end
-
-  @doc """
-  clean up untouched session, return :ok
-  """
-  def clean_up(token), do: GenServer.cast(__MODULE__, {:enqueue, token})
+  @callback is_worthy?(token :: binary) :: boolean
 
   @doc ~S"""
   for each of the {key, value} pair in the keyword list, update the session.
-  If the value is nil, delete the key. If the key is :user, also update the storage module
+  If the value is nil, delete the key. If the key is :user, also update the db
   """
-  def update(_token, [], _storage_module), do: :ok
-
-  def update(token, keywords, storage_module) do
-    remove_keys(token, Keyword.keys(keywords))
-
-    Enum.each(keywords, fn
-      {:user, nil} ->
-        if storage_module, do: storage_module.logout(token), else: :ok
-
-      {:user, user} ->
-        if storage_module, do: storage_module.login(token, user), else: :ok
-        ETS.insert(@ets_sessions, {token, :user, user})
-
-      {_key, nil} ->
-        :ok
-
-      {key, value} ->
-        ETS.insert(@ets_sessions, {token, key, value})
-    end)
-  end
-
-  defp delete(token), do: ETS.delete(@ets_sessions, token)
+  @callback update(token :: binary, keywords :: Keyword.t()) :: :ok
 
   @doc ~S"""
-  get all the key/value pair associated with the token, return a keyword list of {key, value}
+  fetch all the key/value pair associated with the token, return a keyword list of {key, value}
   """
-  def get(token) do
-    @ets_sessions
-    |> ETS.lookup(token)
-    |> Enum.map(fn {_token, key, value} -> {key, value} end)
-  end
-
-  @doc ~S"""
-  get all the key/value pair associated with the token
-  If token does not exist in ETS, call the backup and cache it
-  """
-  def get_or_load(token, storage_module) do
-    case get(token) do
-      [] -> load(token, storage_module)
-      list -> list
-    end
-  end
-
-  defp load(token, storage_module) do
-    if storage_module do
-      case storage_module.load(token) do
-        [] ->
-          []
-
-        keywords ->
-          Enum.each(keywords, fn {key, value} ->
-            ETS.insert(@ets_sessions, {token, key, value})
-          end)
-
-          keywords
-      end
-    else
-      []
-    end
-  end
-
-  defp has_key?(token, key) do
-    @ets_sessions
-    |> ETS.lookup(token)
-    |> Enum.any?(fn item -> elem(item, 1) == key end)
-  end
-
-  defp remove_keys(_token, []), do: :ok
-
-  defp remove_keys(token, keys) do
-    case ETS.lookup(@ets_sessions, token) do
-      [] ->
-        :ok
-
-      old_sessions ->
-        set = MapSet.new(keys)
-
-        Enum.each(old_sessions, fn object ->
-          if MapSet.member?(set, elem(object, 1)) do
-            ETS.delete_object(@ets_sessions, object)
-          end
-        end)
-    end
-  end
+  @callback fetch(token :: binary) :: Keyword.t()
 end

@@ -53,8 +53,8 @@ defmodule Multiplex.Controller do
         } = conn,
         module
       ) do
-    path_info
-    |> module.kind().poll(token, get_dom_version(conn))
+    module
+    |> module.kind().poll(path_info, token, get_dom_version(conn))
     |> handle_poll(conn)
   end
 

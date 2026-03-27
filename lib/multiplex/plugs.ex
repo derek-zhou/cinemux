@@ -3,7 +3,6 @@ defmodule Multiplex.Plugs do
   collections of plugs to be used in router and elsewhere
   """
   import Plug.Conn
-  alias Multiplex.Session
 
   @unprotected_methods ~w(HEAD GET OPTIONS)
   @session_key "roastidious_client_token"
@@ -33,9 +32,8 @@ defmodule Multiplex.Plugs do
         |> register_before_send(&set_session_cookie/1)
 
       {:ok, token} ->
-        session = token |> Session.get_or_load(storage_module) |> Map.new()
+        session = token |> storage_module.fetch() |> Map.new()
 
-        # unlike in regular plug, we put all session into assigns directly
         conn
         |> put_private(:theater_session_token, token)
         |> put_private(:plug_session_fetch, :done)
@@ -70,15 +68,18 @@ defmodule Multiplex.Plugs do
     end
   end
 
-  defp set_session_cookie(%Plug.Conn{private: %{theater_session_token: token}} = conn) do
-    # only set session cookie when there is something in the session
-    case Session.get(token) do
-      [] ->
-        conn
-
-      _ ->
-        Session.clean_up(token)
-        put_resp_cookie(conn, @session_key, token, max_age: @max_age)
+  defp set_session_cookie(
+         %Plug.Conn{
+           private: %{
+             plug_session_storage: storage_module,
+             theater_session_token: token
+           }
+         } = conn
+       ) do
+    if storage_module.is_worthy?(token) do
+      put_resp_cookie(conn, @session_key, token, max_age: @max_age)
+    else
+      conn
     end
   end
 
@@ -107,7 +108,7 @@ defmodule Multiplex.Plugs do
         } = conn,
         session_diff
       ) do
-    Session.update(token, session_diff, storage_module)
+    storage_module.update(token, session_diff)
     conn
   end
 end

@@ -8,7 +8,7 @@ defmodule Multiplex.Theater do
   @polling_timeout 540_000
   @idle_timeout 10_000
 
-  alias Multiplex.{Theaters, TheaterSupervisor, Seat, Theater}
+  alias Multiplex.{Seat, Theater}
 
   require Logger
   use GenServer, restart: :transient
@@ -120,11 +120,21 @@ defmodule Multiplex.Theater do
   @callback previous() :: atom
 
   @doc """
+  return the supervisor to be used
+  """
+  @callback supervisor() :: atom
+
+  @doc """
+  return the registry to be used
+  """
+  @callback registry() :: atom
+
+  @doc """
   start the theater
   """
   def start(module, path, arg) do
     case DynamicSupervisor.start_child(
-           TheaterSupervisor,
+           module.supervisor(),
            {__MODULE__, %{module: module, path: path, arg: arg}}
          ) do
       {:ok, pid} -> {:ok, pid}
@@ -143,7 +153,9 @@ defmodule Multiplex.Theater do
   end
 
   def start_link(%{module: module, path: path, arg: arg}) do
-    GenServer.start_link(__MODULE__, {module, arg}, name: {:via, Registry, {Theaters, path}})
+    GenServer.start_link(__MODULE__, {module, arg},
+      name: {:via, Registry, {module.registry(), path}}
+    )
   end
 
   @doc """
@@ -166,8 +178,8 @@ defmodule Multiplex.Theater do
   @doc """
   polling of the theater
   """
-  def poll(path_info, token, version) do
-    with {:ok, pid} <- rejoin(path_info) do
+  def poll(module, path_info, token, version) do
+    with {:ok, pid} <- rejoin(module, path_info) do
       try do
         GenServer.call(pid, {:poll, token, version}, @polling_timeout)
       catch
@@ -220,19 +232,19 @@ defmodule Multiplex.Theater do
       |> Enum.map(&["/", &1])
       |> Enum.join()
 
-    case Registry.lookup(Theaters, path) do
+    case Registry.lookup(module.registry(), path) do
       [{pid, _}] -> {:ok, pid}
       _ -> module.start(path_info)
     end
   end
 
-  defp rejoin(path_info) do
+  defp rejoin(module, path_info) do
     path =
       path_info
       |> Enum.map(&["/", &1])
       |> Enum.join()
 
-    case Registry.lookup(Theaters, path) do
+    case Registry.lookup(module.registry(), path) do
       [{pid, _}] -> {:ok, pid}
       _ -> {:error, :gone}
     end
