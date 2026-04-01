@@ -7,6 +7,8 @@ defmodule Multiplex.Html do
   convert AST to HTML iodata
   """
   def export(ast) when is_list(ast), do: export_rec(ast, [])
+  def export({:html, _, _} = node), do: ["<!DOCTYPE html>\n", export_node(node)]
+  def export({:html, _} = node), do: ["<!DOCTYPE html>\n", export_node(node)]
   def export(node), do: export_node(node)
 
   defp export_rec([], acc), do: Enum.reverse(acc)
