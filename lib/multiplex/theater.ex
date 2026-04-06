@@ -262,6 +262,12 @@ defmodule Multiplex.Theater do
 
   @impl true
   def terminate(_reason, %__MODULE__{module: module, seats: seats} = state) do
+    registry = module.registry()
+
+    registry
+    |> Registry.keys(self())
+    |> Enum.each(&Registry.unregister(registry, &1))
+
     Enum.each(seats, fn {_token, seat} -> Seat.terminate(seat) end)
     module.terminate(state)
   end
