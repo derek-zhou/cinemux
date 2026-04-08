@@ -21,8 +21,15 @@ defmodule Multiplex.Plugs do
   def make_session(conn, opts) do
     storage_module = Keyword.get(opts, :session_storage)
 
-    case Map.fetch(conn.cookies, @session_key) do
-      :error ->
+    with {:ok, token} <- Map.fetch(conn.cookies, @session_key),
+         session when session != [] <- storage_module.fetch(token) do
+      conn
+      |> put_private(:theater_session_token, token)
+      |> put_private(:plug_session_fetch, :done)
+      |> put_private(:plug_session, Map.new(session))
+      |> put_private(:plug_session_storage, storage_module)
+    else
+      _ ->
         token = new_token()
 
         conn
@@ -31,15 +38,6 @@ defmodule Multiplex.Plugs do
         |> put_private(:plug_session, %{})
         |> put_private(:plug_session_storage, storage_module)
         |> register_before_send(&set_session_cookie/1)
-
-      {:ok, token} ->
-        session = token |> storage_module.fetch() |> Map.new()
-
-        conn
-        |> put_private(:theater_session_token, token)
-        |> put_private(:plug_session_fetch, :done)
-        |> put_private(:plug_session, session)
-        |> put_private(:plug_session_storage, storage_module)
     end
   end
 
