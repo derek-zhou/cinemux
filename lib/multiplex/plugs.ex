@@ -6,7 +6,8 @@ defmodule Multiplex.Plugs do
 
   @unprotected_methods ~w(HEAD GET OPTIONS)
   @session_key "roastidious_client_token"
-  @max_age 30 * 24 * 3600
+  # current chrome/firefox upper limit
+  @max_age 400 * 24 * 3600
 
   defp forbidden(conn) do
     conn
