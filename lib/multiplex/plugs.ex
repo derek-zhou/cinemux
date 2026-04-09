@@ -30,7 +30,7 @@ defmodule Multiplex.Plugs do
       |> put_private(:plug_session_storage, storage_module)
     else
       _ ->
-        token = new_token()
+        token = storage_module.new_token()
 
         conn
         |> put_private(:theater_session_token, token)
@@ -92,8 +92,6 @@ defmodule Multiplex.Plugs do
   set cors header
   """
   def permit_cors(conn, _opts), do: put_resp_header(conn, "access-control-allow-origin", "*")
-
-  defp new_token(), do: Base.encode64(:crypto.strong_rand_bytes(96))
 
   @doc """
   update session with diff, return conn

@@ -18,4 +18,9 @@ defmodule Multiplex.Session do
   fetch all the key/value pair associated with the token, return a keyword list of {key, value}
   """
   @callback fetch(token :: binary) :: Keyword.t()
+
+  @doc ~S"""
+  generate a brand new token
+  """
+  @callback new_token() :: binary
 end
