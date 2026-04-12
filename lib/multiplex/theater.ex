@@ -70,6 +70,13 @@ defmodule Multiplex.Theater do
               new_assigns :: term | {new_assigns :: term, new_status :: atom}
 
   @doc """
+  Invoked to handle timeout messages.
+  return new_assigns which could be :unchanged
+  If :unchanged, the theater will terminate
+  """
+  @callback handle_timeout(theater :: t()) :: new_assigns :: term
+
+  @doc """
   Invoked to handle messages from other Elixir processes.
   return new_assigns or {new_assigns, new_status}, new_assigns could be :unchanged
   """
@@ -273,8 +280,16 @@ defmodule Multiplex.Theater do
   end
 
   @impl true
-  def handle_info(:timeout, %__MODULE__{module: module, assigns: assigns} = state) do
-    Logger.info("Theater #{inspect(module)} #{assigns} closing")
+  def handle_info(:timeout, %__MODULE__{module: module, status: :open} = state) do
+    # give user module a chance to cancel timeout
+    case module.handle_timeout(state) do
+      :unchanged -> {:stop, :normal, state}
+      assigns -> {:noreply, assign(state, assigns), @running_timeout}
+    end
+  end
+
+  @impl true
+  def handle_info(:timeout, %__MODULE__{} = state) do
     {:stop, :normal, state}
   end
 
