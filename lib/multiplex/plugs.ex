@@ -8,6 +8,7 @@ defmodule Multiplex.Plugs do
   @session_key "roastidious_client_token"
   # current chrome/firefox upper limit
   @max_age 400 * 24 * 3600
+  @token_length 96
 
   defp forbidden(conn) do
     conn
@@ -21,7 +22,8 @@ defmodule Multiplex.Plugs do
   def make_session(conn, opts) do
     storage_module = Keyword.get(opts, :session_storage)
 
-    with {:ok, token} <- Map.fetch(conn.cookies, @session_key),
+    with {:ok, session_key} <- Map.fetch(conn.cookies, @session_key),
+         {:ok, token} <- Base.decode64(session_key),
          session when session != [] <- storage_module.fetch(token) do
       conn
       |> put_private(:theater_session_token, token)
@@ -30,7 +32,7 @@ defmodule Multiplex.Plugs do
       |> put_private(:plug_session_storage, storage_module)
     else
       _ ->
-        token = storage_module.new_token()
+        token = :crypto.strong_rand_bytes(@token_length)
 
         conn
         |> put_private(:theater_session_token, token)
@@ -76,7 +78,7 @@ defmodule Multiplex.Plugs do
          } = conn
        ) do
     if storage_module.is_worthy?(token) do
-      put_resp_cookie(conn, @session_key, token, max_age: @max_age)
+      put_resp_cookie(conn, @session_key, Base.encode64(token), max_age: @max_age)
     else
       conn
     end
