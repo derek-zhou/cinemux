@@ -61,6 +61,8 @@ defmodule Multiplex.Seat do
 
   def valid_from(%__MODULE__{from: from}, _version), do: from
 
+  def flash(seat, :unchanged), do: seat
+
   def flash(%__MODULE__{version: version} = seat, flashes) do
     %{seat | flashes: flashes, version: version + 1}
   end

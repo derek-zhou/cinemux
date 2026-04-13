@@ -81,19 +81,19 @@ defmodule Multiplex.Theater do
 
   @doc """
   Invoked to handle posts from user
-  return {new_flashes, new_assigns}
+  return {new_flashes, new_assigns} or {new_flashes, new_assigns, session_diff}
   new_flashes and new_assigns could be :unchanged
   """
   @callback handle_post(params :: map, seat :: Seat.t(), theater :: t()) ::
-              {new_flashes :: term, new_assigns :: term}
+              {new_flashes :: term, new_assigns :: term, session_diff :: list}
 
   @doc """
   Invoked to handle uploads from user
-  return {new_flashes, new_assigns}
+  return {new_flashes, new_assigns} or {new_flashes, new_assigns, session_diff}
   new_flashes and new_assigns could be :unchanged
   """
   @callback handle_upload(data :: binary, attrs :: map, seat :: Seat.t(), theater :: t()) ::
-              {new_flashes :: term, new_assigns :: term}
+              {new_flashes :: term, new_assigns :: term, session_diff :: list}
 
   @doc """
   Invoked to generate a black flash storage from the theater assigns and the user session
@@ -101,11 +101,6 @@ defmodule Multiplex.Theater do
   """
   @callback init_flashes(theater :: t(), params :: map, session :: map) ::
               {:ok, term} | {:error, term} | {:redirect, String.t(), map}
-
-  @doc """
-  the list of keys to save in session
-  """
-  @callback write_session_keys() :: list
 
   @doc """
   return the module Scene
@@ -362,7 +357,7 @@ defmodule Multiplex.Theater do
         {seat, state, diff} =
           params
           |> module.handle_post(seat, state)
-          |> post_process(seat, state, session)
+          |> post_process(seat, state)
 
         {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
 
@@ -382,7 +377,7 @@ defmodule Multiplex.Theater do
         {seat, state, diff} =
           data
           |> module.handle_upload(attrs, seat, state)
-          |> post_process(seat, state, session)
+          |> post_process(seat, state)
 
         {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout(state)}
 
@@ -400,12 +395,11 @@ defmodule Multiplex.Theater do
   defp update({assigns, status}, state), do: force_assign(%{state | status: status}, assigns)
   defp update(assigns, state), do: assign(state, assigns)
 
-  defp post_process({:unchanged, assigns}, seat, state, _session) do
-    {seat, assign(state, assigns), []}
+  defp post_process({flashes, assigns}, seat, state) do
+    {Seat.flash(seat, flashes), assign(state, assigns), []}
   end
 
-  defp post_process({flashes, assigns}, seat, %__MODULE__{module: module} = state, session) do
-    diff = get_session_diff(module.write_session_keys(), flashes, session)
+  defp post_process({flashes, assigns, diff}, seat, state) do
     {Seat.flash(seat, flashes), assign(state, assigns), diff}
   end
 
@@ -484,16 +478,5 @@ defmodule Multiplex.Theater do
           error -> error
         end
     end
-  end
-
-  defp get_session_diff(keys, flashes, session) do
-    Enum.flat_map(keys, fn key ->
-      value = Map.get(flashes, key)
-
-      case Map.fetch(session, key) do
-        {:ok, ^value} -> []
-        _ -> [{key, value}]
-      end
-    end)
   end
 end
