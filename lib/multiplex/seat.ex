@@ -41,22 +41,7 @@ defmodule Multiplex.Seat do
     %{seat | from: from, user_version: version}
   end
 
-  def init(flashes, keys, session, locale) do
-    reload(%__MODULE__{flashes: flashes}, keys, session, locale)
-  end
-
-  def reload(%__MODULE__{flashes: flashes} = seat, keys, session, locale) do
-    # change from the session are not version tracked
-    flashes =
-      Enum.reduce(keys, flashes, fn key, flashes ->
-        case Map.fetch(session, key) do
-          {:ok, value} -> Map.put(flashes, key, value)
-          :error -> flashes
-        end
-      end)
-
-    %{seat | flashes: flashes, locale: locale}
-  end
+  def init(flashes, locale), do: %__MODULE__{flashes: flashes, locale: locale}
 
   def exit(%__MODULE__{from: from} = seat, from), do: %{seat | from: nil}
   def exit(seat, _from), do: seat
@@ -75,8 +60,6 @@ defmodule Multiplex.Seat do
   end
 
   def valid_from(%__MODULE__{from: from}, _version), do: from
-
-  def flash(seat, :unchanged), do: seat
 
   def flash(%__MODULE__{version: version} = seat, flashes) do
     %{seat | flashes: flashes, version: version + 1}
