@@ -44,11 +44,6 @@ defmodule Multiplex.Scene do
   @callback render(assigns :: map) :: term | map
 
   @doc """
-  the list of keys in session to be used in redering
-  """
-  @callback session_keys() :: list
-
-  @doc """
   return the module Scene
   """
   @callback kind() :: atom
@@ -67,17 +62,8 @@ defmodule Multiplex.Scene do
   """
   def load(module, path_info, _token, session, params) do
     case module.handle_load(params, path_info, session) do
-      {:ok, data} ->
-        map =
-          module
-          |> copy_session_keys(session)
-          |> merge(data)
-          |> module.render()
-
-        {:ok, map}
-
-      ret ->
-        ret
+      {:ok, data} -> {:ok, module.render(data)}
+      ret -> ret
     end
   end
 
@@ -95,20 +81,9 @@ defmodule Multiplex.Scene do
   """
   def upload(module, path_info, _token, session, body, attrs) do
     case module.handle_upload(body, attrs, path_info, session) do
-      {:ok, session_diff} ->
-        {:ok, session_diff}
-
-      {:ok, data, session_diff} ->
-        map =
-          module
-          |> copy_session_keys(session)
-          |> merge(data)
-          |> module.render()
-
-        {:ok, Html.make_patch(map), session_diff}
-
-      error ->
-        error
+      {:ok, session_diff} -> {:ok, session_diff}
+      {:ok, data, session_diff} -> {:ok, Html.make_patch(module.render(data)), session_diff}
+      error -> error
     end
   end
 
@@ -120,32 +95,9 @@ defmodule Multiplex.Scene do
   """
   def post(module, path_info, _token, session, params) do
     case module.handle_post(params, path_info, session) do
-      {:ok, session_diff} ->
-        {:ok, session_diff}
-
-      {:ok, data, session_diff} ->
-        map =
-          module
-          |> copy_session_keys(session)
-          |> merge(data)
-          |> module.render()
-
-        {:ok, Html.make_patch(map), session_diff}
-
-      error ->
-        error
+      {:ok, session_diff} -> {:ok, session_diff}
+      {:ok, data, session_diff} -> {:ok, Html.make_patch(module.render(data)), session_diff}
+      error -> error
     end
   end
-
-  defp copy_session_keys(module, session) do
-    Enum.reduce(module.session_keys(), %{}, fn key, assigns ->
-      case Map.fetch(session, key) do
-        {:ok, value} -> Map.put(assigns, key, value)
-        :error -> Map.put(assigns, key, nil)
-      end
-    end)
-  end
-
-  defp merge(map, nil), do: map
-  defp merge(map, struct), do: Map.merge(map, Map.delete(struct, :__struct__))
 end
