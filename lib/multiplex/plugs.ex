@@ -110,4 +110,64 @@ defmodule Multiplex.Plugs do
     storage_module.update(token, session_diff)
     conn
   end
+
+  @doc """
+  set locale based on params and accept language
+  """
+  def set_locale(conn, opts) do
+    supported = Keyword.get(opts, :supported_locales)
+
+    case conn.params["locale"] do
+      nil ->
+        conn
+        |> locales_from_accept_language()
+        |> Enum.find_value(&validate_locale(&1, supported))
+        |> case do
+          nil -> :ok
+          locale -> Gettext.put_locale(locale)
+        end
+
+      locale ->
+        case validate_locale(locale, supported) do
+          nil -> :ok
+          locale -> Gettext.put_locale(locale)
+        end
+    end
+
+    conn
+  end
+
+  # Accept-Language: en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7
+  defp locales_from_accept_language(conn) do
+    case get_req_header(conn, "accept-language") do
+      [value | _] ->
+        values = String.split(value, ",")
+        Enum.map(values, &resolve_locale_from_accept_language/1)
+
+      _ ->
+        []
+    end
+  end
+
+  defp resolve_locale_from_accept_language(language) do
+    language
+    |> String.split(";")
+    |> List.first()
+    |> language_to_locale()
+  end
+
+  defp language_to_locale(language) do
+    String.replace(language, "-", "_", global: false)
+  end
+
+  defp validate_locale(locale, supported) do
+    if Enum.member?(supported, locale) do
+      locale
+    else
+      case String.split(locale, "_") do
+        [lang | _tail] -> if Enum.member?(supported, lang), do: lang
+        _ -> nil
+      end
+    end
+  end
 end
