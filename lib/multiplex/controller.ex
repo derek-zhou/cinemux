@@ -122,9 +122,11 @@ defmodule Multiplex.Controller do
   end
 
   defp file_name(conn) do
-    case get_req_header(conn, "x-upload-file-name") do
-      [name] -> name
-      _ -> "_"
+    with [name] <- get_req_header(conn, "x-upload-file-name"),
+         {:ok, name} <- Base.decode64(name) do
+      name
+    else
+      _ -> "default.bin"
     end
   end
 

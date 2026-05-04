@@ -528,10 +528,18 @@ function upload_request(href, file) {
 	headers: {
 	    "x-requested-with": "XMLHttpRequest",
 	    "Content-Type": mime,
-	    "x-upload-file-name": filename
+	    "x-upload-file-name": stringToBase64(filename)
 	},
 	credentials: "same-origin"
     });
+}
+
+function stringToBase64(string) {
+    const bytes = new TextEncoder().encode(string);
+    const binString = Array.from(bytes, (byte) =>
+	String.fromCodePoint(byte),
+    ).join("");
+    return btoa(binString);
 }
 
 function get(href, elem) {
@@ -581,8 +589,6 @@ function maybe_poll() {
     if (!polling_in_progress && theater_opened && user_input_dirty_count == 0)
 	poll();
 }
-
-window.addEventListener("hashchange", force_repaint);
 
 document.addEventListener("visibilitychange", (e) => {
     if (!document.hidden) {
