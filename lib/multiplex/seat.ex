@@ -83,8 +83,12 @@ defmodule Multiplex.Seat do
          %Theater{module: module} = theater
        ) do
     assigns = build_assigns(theater, seat)
-    map = Gettext.with_locale(locale, fn -> module.render(assigns) end)
-    map = Map.put(map, "_head", theater_metas(theater, seat))
+
+    map =
+      locale
+      |> Gettext.with_locale(fn -> module.render(assigns) end)
+      |> add_theater_metas(theater, seat)
+
     history = push_history(history, {theater.version, seat.version}, Html.make_patch(map))
     {history, map}
   end
@@ -121,10 +125,18 @@ defmodule Multiplex.Seat do
   defp merge(map, nil), do: map
   defp merge(map, struct), do: Map.merge(map, Map.delete(struct, :__struct__))
 
-  defp theater_metas(%Theater{version: major, status: status}, %__MODULE__{version: minor}) do
-    [
-      {:meta, nil, name: "x-dom-version", content: "#{major}.#{minor}"},
-      {:meta, nil, name: "x-theater-status", content: to_string(status)}
-    ]
+  defp add_theater_metas(%{"_head" => head} = map, theater, seat) do
+    Map.put(map, "_head", [theater_version_meta(theater, seat) | head])
+  end
+
+  defp add_theater_metas(map, theater, seat) do
+    Map.put(map, "_head", [
+      theater_version_meta(theater, seat),
+      {:meta, nil, name: "x-theater-status", content: "open"}
+    ])
+  end
+
+  defp theater_version_meta(%Theater{version: major}, %__MODULE__{version: minor}) do
+    {:meta, nil, name: "x-dom-version", content: "#{major}.#{minor}"}
   end
 end
