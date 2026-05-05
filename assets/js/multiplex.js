@@ -18,10 +18,7 @@ function add_content(content) {
     for (const current of content.children) {
 	if (current instanceof HTMLTemplateElement) {
 	    let id = current.getAttribute("id");
-	    if (id == "_head")
-		update_from_meta(current.content);
-	    else
-		dom_fragments.set(id, current.content.cloneNode(true));
+	    dom_fragments.set(id, current.content.cloneNode(true));
 	} else {
 	    console.error("Unrecognized patch item: " + current);
 	}
@@ -30,22 +27,23 @@ function add_content(content) {
 }
 
 function update_from_meta(head) {
-    let redirect_location = meta_get(head, "x-redirect-location");
-    if (redirect_location) {
-	console.log("redirecting to " + redirect_location);
-	location = redirect_location;
+    if (head) {
+	let redirect_location = meta_get(head, "x-redirect-location");
+	if (redirect_location) {
+	    console.log("redirecting to " + redirect_location);
+	    location = redirect_location;
+	}
+	dom_version = meta_get(head, "x-dom-version") || dom_version;
+	theater_opened = meta_get(head, "x-theater-status") == "open";
     }
-    dom_version = meta_get(head, "x-dom-version") || dom_version;
-    theater_opened = meta_get(head, "x-theater-status") == "open";
 }
 
 function initial_paint() {
+    update_from_meta(document.head);
     let frag = extract_template(document.body);
     dom_fragments.set("_", frag);
     // extract is one time only
     should_extract_template = false;
-    dom_version = meta_get(document.head, "x-dom-version") || dom_version;
-    theater_opened = meta_get(document.head, "x-theater-status") == "open";
     maybe_poll();
 }
 
@@ -109,6 +107,8 @@ function meta_get(head, name) {
 }
 
 function force_repaint() {
+    update_from_meta(dom_fragments.get("_head"));
+    set_title(dom_fragments.get("_title"));
     let fragment = dom_fragments.get("_");
     let junk;
     repaint_dirty = false;
@@ -116,7 +116,6 @@ function force_repaint() {
     while (junk = document.body.firstChild)
 	junk.remove();
     document.body.appendChild(fragment.cloneNode(true));
-    set_title(dom_fragments.get("_title"));
 }
 
 function set_title(title) {

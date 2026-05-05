@@ -6,7 +6,7 @@ defmodule Multiplex.Theater do
   # make polling timeout somewhat smaller than running timeout to keep theater running
   @polling_timeout 540_000
 
-  alias Multiplex.{Seat, Theater}
+  alias Multiplex.{Seat, Theater, Html}
 
   require Logger
   use GenServer, restart: :transient
@@ -408,6 +408,13 @@ defmodule Multiplex.Theater do
   """
   def status_meta(status) do
     {:meta, nil, name: "x-theater-status", content: to_string(status)}
+  end
+
+  @doc """
+  the meta to indicate the status of the theater
+  """
+  def redirect_meta(url) do
+    {:meta, nil, name: "x-redirect-location", content: Html.escape(url)}
   end
 
   defp show(%__MODULE__{show_pending?: true} = state), do: state
