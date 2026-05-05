@@ -62,7 +62,7 @@ defmodule Multiplex.Theater do
 
   @doc """
   Invoked to handle exit messages.
-  return new_assigns, which could be :unchanged
+  return new_assigns
   """
   @callback handle_exit(from :: pid, reason :: term, assigns :: term) :: term
 
@@ -73,7 +73,7 @@ defmodule Multiplex.Theater do
 
   @doc """
   Invoked to handle messages from other Elixir processes.
-  return new_assigns, which could be :unchanged
+  return new_assigns
   """
   @callback handle_info(msg :: term, assigns :: term) :: term
 
@@ -81,7 +81,6 @@ defmodule Multiplex.Theater do
   Invoked to handle posts from user
   return {new_flashes, new_assigns}
   or {new_flashes, new_assigns, session_diff}
-  new_flashes and new_assigns could be :unchanged
   """
   @callback handle_post(params :: map, flashes :: term, assigns :: term) ::
               {new_flashes :: term, new_assigns :: term}
@@ -91,7 +90,6 @@ defmodule Multiplex.Theater do
   Invoked to handle uploads from user
   return {new_flashes, new_assigns}
   or {new_flashes, new_assigns, session_diff}
-  new_flashes and new_assigns could be :unchanged
   """
   @callback handle_upload(data :: binary, attrs :: map, flashes :: term, assigns :: term) ::
               {new_flashes :: term, new_assigns :: term}
@@ -101,7 +99,7 @@ defmodule Multiplex.Theater do
   Invoked to generate a black flash storage from the theater assigns and the user session
   callback module can block unwanted user from entering
   """
-  @callback init_flashes(assigns :: term, params :: map, session :: map) ::
+  @callback init_flashes(assigns :: term, params :: map, session :: map, seats :: integer) ::
               {:ok, term} | {:error, term} | {:redirect, String.t(), map}
 
   @doc """
@@ -431,7 +429,7 @@ defmodule Multiplex.Theater do
 
   defp reshow(state), do: state
 
-  defp assign(state, :unchanged), do: show(state)
+  defp assign(%__MODULE__{assigns: assigns} = state, assigns), do: show(state)
 
   defp assign(%__MODULE__{version: version} = state, assigns) do
     show(%{state | assigns: assigns, version: version + 1})
@@ -476,7 +474,7 @@ defmodule Multiplex.Theater do
         {:ok, seat}
 
       :error ->
-        case module.init_flashes(assigns, params, session) do
+        case module.init_flashes(assigns, params, session, Enum.count(seats)) do
           {:ok, flashes} -> {:ok, Seat.init(flashes, locale)}
           error -> error
         end
