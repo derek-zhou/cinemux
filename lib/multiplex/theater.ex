@@ -284,7 +284,12 @@ defmodule Multiplex.Theater do
         %__MODULE__{module: module, assigns: assigns, seats: seats} = state
       ) do
     state = assign(state, module.handle_exit(from, reason, assigns))
-    seats = Enum.map(seats, &Seat.exit(&1, from))
+
+    seats =
+      seats
+      |> Enum.map(fn {token, seat} -> {token, Seat.exit(seat, from)} end)
+      |> Map.new()
+
     {:noreply, %{state | seats: seats}, module.timeout(state.assigns)}
   end
 
@@ -396,6 +401,13 @@ defmodule Multiplex.Theater do
   def handle_cast(:show, %__MODULE__{assigns: assigns, module: module} = state) do
     state = state |> show_one() |> reshow()
     {:noreply, state, module.timeout(assigns)}
+  end
+
+  @doc """
+  the meta to indicate the status of the theater
+  """
+  def status_meta(status) do
+    {:meta, nil, name: "x-theater-status", content: to_string(status)}
   end
 
   defp show(%__MODULE__{show_pending?: true} = state), do: state

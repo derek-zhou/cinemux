@@ -143,18 +143,27 @@ defmodule Multiplex.Controller do
   end
 
   defp handle_poll({:error, reason}, conn) when is_atom(reason) do
-    send_resp(conn, reason, to_string(reason))
+    conn
+    |> put_resp_header("content-type", "text/plain")
+    |> send_resp(reason, to_string(reason))
   end
 
   defp handle_poll({:error, reason}, conn) do
-    send_resp(conn, :bad_request, inspect(reason))
+    conn
+    |> put_resp_header("content-type", "text/plain")
+    |> send_resp(:bad_request, inspect(reason))
   end
 
-  defp handle_poll(_, conn), do: send_resp(conn, :internal_server_error, "")
+  defp handle_poll(_, conn) do
+    conn
+    |> put_resp_header("content-type", "text/plain")
+    |> send_resp(:internal_server_error, "")
+  end
 
   defp handle_update({:ok, session_diff}, conn) do
     conn
     |> Plugs.update_session(session_diff)
+    |> put_resp_header("content-type", "text/plain")
     |> send_resp(:no_content, "")
   end
 
@@ -176,14 +185,22 @@ defmodule Multiplex.Controller do
   end
 
   defp handle_update({:error, reason}, conn) when is_atom(reason) do
-    send_resp(conn, reason, to_string(reason))
+    conn
+    |> put_resp_header("content-type", "text/plain")
+    |> send_resp(reason, to_string(reason))
   end
 
   defp handle_update({:error, reason}, conn) do
-    send_resp(conn, :bad_request, inspect(reason))
+    conn
+    |> put_resp_header("content-type", "text/plain")
+    |> send_resp(:bad_request, inspect(reason))
   end
 
-  defp handle_update(_, conn), do: send_resp(conn, :internal_server_error, "")
+  defp handle_update(_, conn) do
+    conn
+    |> put_resp_header("content-type", "text/plain")
+    |> send_resp(:internal_server_error, "")
+  end
 
   defp load(nil, _path_info, _token, _session, _params), do: {:ok, nil}
 
@@ -227,12 +244,20 @@ defmodule Multiplex.Controller do
   end
 
   defp handle_load({:error, reason}, conn) when is_atom(reason) do
-    send_resp(conn, reason, to_string(reason))
+    conn
+    |> put_resp_header("content-type", "text/plain")
+    |> send_resp(reason, to_string(reason))
   end
 
   defp handle_load({:error, reason}, conn) do
-    send_resp(conn, :bad_request, inspect(reason))
+    conn
+    |> put_resp_header("content-type", "text/plain")
+    |> send_resp(:bad_request, inspect(reason))
   end
 
-  defp handle_load(_, conn), do: send_resp(conn, :internal_server_error, "")
+  defp handle_load(_, conn) do
+    conn
+    |> put_resp_header("content-type", "text/plain")
+    |> send_resp(:internal_server_error, "")
+  end
 end

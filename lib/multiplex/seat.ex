@@ -126,13 +126,13 @@ defmodule Multiplex.Seat do
   defp merge(map, struct), do: Map.merge(map, Map.delete(struct, :__struct__))
 
   defp add_theater_metas(%{"_head" => head} = map, theater, seat) do
-    Map.put(map, "_head", [theater_version_meta(theater, seat) | head])
+    Map.put(map, "_head", [theater_version_meta(theater, seat) | List.wrap(head)])
   end
 
   defp add_theater_metas(map, theater, seat) do
     Map.put(map, "_head", [
       theater_version_meta(theater, seat),
-      {:meta, nil, name: "x-theater-status", content: "open"}
+      Theater.status_meta(:open)
     ])
   end
 
