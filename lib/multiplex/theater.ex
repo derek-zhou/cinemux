@@ -80,20 +80,22 @@ defmodule Multiplex.Theater do
   @doc """
   Invoked to handle posts from user
   return {new_flashes, new_assigns}
-  or {new_flashes, new_assigns, session_diff}
   """
-  @callback handle_post(params :: map, flashes :: term, assigns :: term) ::
+  @callback handle_post(params :: map, flashes :: term, assigns :: term, token :: binary) ::
               {new_flashes :: term, new_assigns :: term}
-              | {new_flashes :: term, new_assigns :: term, session_diff :: list}
 
   @doc """
   Invoked to handle uploads from user
   return {new_flashes, new_assigns}
-  or {new_flashes, new_assigns, session_diff}
   """
-  @callback handle_upload(data :: binary, attrs :: map, flashes :: term, assigns :: term) ::
+  @callback handle_upload(
+              data :: binary,
+              attrs :: map,
+              flashes :: term,
+              assigns :: term,
+              token :: binary
+            ) ::
               {new_flashes :: term, new_assigns :: term}
-              | {new_flashes :: term, new_assigns :: term, session_diff :: list}
 
   @doc """
   Invoked to generate a black flash storage from the theater assigns and the user session
@@ -191,15 +193,10 @@ defmodule Multiplex.Theater do
   @doc """
   upload of opaque data to the theater
   """
-  def upload(module, path_info, token, session, body, attrs) do
-    case join(module, path_info, session) do
+  def upload(module, path_info, token, _session, body, attrs) do
+    case rejoin(module, path_info) do
       {:ok, pid} ->
-        try do
-          GenServer.call(pid, {:upload, token, session, body, attrs, Gettext.get_locale()})
-        catch
-          :exit, {:noproc, _} -> {:error, :gone}
-          _kind, _value -> {:error, :internal_server_error}
-        end
+        GenServer.cast(pid, {:upload, token, body, attrs})
 
       error ->
         error
@@ -209,15 +206,10 @@ defmodule Multiplex.Theater do
   @doc """
   form post to the theater
   """
-  def post(module, path_info, token, session, params) do
-    case join(module, path_info, session) do
+  def post(module, path_info, token, _session, params) do
+    case rejoin(module, path_info) do
       {:ok, pid} ->
-        try do
-          GenServer.call(pid, {:post, token, session, params, Gettext.get_locale()})
-        catch
-          :exit, {:noproc, _} -> {:error, :gone}
-          _kind, _value -> {:error, :internal_server_error}
-        end
+        GenServer.cast(pid, {:post, token, params})
 
       error ->
         error
@@ -331,67 +323,58 @@ defmodule Multiplex.Theater do
       ) do
     timeout = module.timeout(assigns)
 
-    case fetch_seat(state, token, session, locale, params) do
+    case Map.fetch(seats, token) do
       {:ok, seat} ->
         {seat, diff} = Seat.load_and_update_seat(seat, state)
         {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout}
 
-      error ->
-        {:reply, error, state, timeout}
+      :error ->
+        case module.init_flashes(assigns, params, session, Enum.count(seats)) do
+          {:ok, flashes} ->
+            {seat, diff} = Seat.load_and_update_seat(Seat.init(flashes, locale), state)
+            {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout}
+
+          error ->
+            {:reply, error, state, timeout}
+        end
     end
   end
 
   @impl true
-  def handle_call(
-        {:post, token, session, params, locale},
-        _from,
+  def handle_cast(
+        {:post, token, params},
         %__MODULE__{assigns: assigns, module: module, seats: seats} = state
       ) do
-    case fetch_seat(state, token, session, locale) do
+    case Map.fetch(seats, token) do
       {:ok, %Seat{flashes: flashes} = seat} ->
-        case module.handle_post(params, flashes, assigns) do
-          {flashes, assigns} ->
-            seat = Seat.flash(seat, flashes)
-            state = assign(state, assigns)
-            timeout = module.timeout(assigns)
-            {:reply, {:ok, []}, %{state | seats: Map.put(seats, token, seat)}, timeout}
+        {flashes, assigns} = module.handle_post(params, flashes, assigns, token)
+        seat = Seat.flash(seat, flashes)
+        state = assign(state, assigns)
+        timeout = module.timeout(assigns)
+        {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout}
 
-          {flashes, assigns, diff} ->
-            seat = Seat.flash(seat, flashes)
-            state = assign(state, assigns)
-            timeout = module.timeout(assigns)
-            {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout}
-        end
-
-      error ->
-        {:reply, error, state, module.timeout(assigns)}
+      :error ->
+        Logger.error("Missing seat in theater #{inspect(module)}")
+        {:noreply, state, module.timeout(assigns)}
     end
   end
 
   @impl true
-  def handle_call(
-        {:upload, token, session, data, attrs, locale},
-        _from,
+  def handle_cast(
+        {:upload, token, data, attrs},
         %__MODULE__{assigns: assigns, module: module, seats: seats} = state
       ) do
-    case fetch_seat(state, token, session, locale) do
+    case Map.fetch(seats, token) do
       {:ok, %Seat{flashes: flashes} = seat} ->
-        case module.handle_upload(data, attrs, flashes, assigns) do
-          {flashes, assigns} ->
-            seat = Seat.flash(seat, flashes)
-            state = assign(state, assigns)
-            timeout = module.timeout(assigns)
-            {:reply, {:ok, []}, %{state | seats: Map.put(seats, token, seat)}, timeout}
+        {flashes, assigns} = module.handle_upload(data, attrs, flashes, assigns, token)
+        seat = Seat.flash(seat, flashes)
+        state = assign(state, assigns)
+        timeout = module.timeout(assigns)
+        {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout}
 
-          {flashes, assigns, diff} ->
-            seat = Seat.flash(seat, flashes)
-            state = assign(state, assigns)
-            timeout = module.timeout(assigns)
-            {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout}
-        end
-
-      error ->
-        {:reply, error, state, module.timeout(assigns)}
+      :error ->
+        Logger.error("Missing seat in theater #{inspect(module)}")
+        {:noreply, state, module.timeout(assigns)}
     end
   end
 
@@ -459,25 +442,6 @@ defmodule Multiplex.Theater do
         {seat, diff} = Seat.diff_and_update_seat(seat, theater)
         GenServer.reply(from, {:ok, diff})
         seat
-    end
-  end
-
-  defp fetch_seat(
-         %__MODULE__{module: module, assigns: assigns, seats: seats},
-         token,
-         session,
-         locale,
-         params \\ %{}
-       ) do
-    case Map.fetch(seats, token) do
-      {:ok, seat} ->
-        {:ok, seat}
-
-      :error ->
-        case module.init_flashes(assigns, params, session, Enum.count(seats)) do
-          {:ok, flashes} -> {:ok, Seat.init(flashes, locale)}
-          error -> error
-        end
     end
   end
 end
