@@ -172,28 +172,11 @@ defmodule Multiplex.Controller do
     |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
   end
 
-  defp handle_update({:ok, data, session_diff}, conn) do
-    conn
-    |> Plugs.update_session(session_diff)
-    |> put_resp_header("content-type", "text/html")
-    |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
-  end
-
   defp handle_update({:redirect, url}, conn) do
     # send a custom meta and let js to do the redirect
     data = [{"_head", {:meta, nil, name: "x-redirect-location", content: Html.escape(url)}}]
 
     conn
-    |> put_resp_header("content-type", "text/html")
-    |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
-  end
-
-  defp handle_update({:redirect, url, session_diff}, conn) do
-    # send a custom meta and let js to do the redirect
-    data = [{"_head", {:meta, nil, name: "x-redirect-location", content: Html.escape(url)}}]
-
-    conn
-    |> Plugs.update_session(session_diff)
     |> put_resp_header("content-type", "text/html")
     |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
   end
@@ -238,23 +221,9 @@ defmodule Multiplex.Controller do
     |> send_resp(:ok, Html.export(ast))
   end
 
-  defp handle_load({:ok, ast, session_diff}, conn) do
-    conn
-    |> Plugs.update_session(session_diff)
-    |> put_resp_header("content-type", "text/html")
-    |> send_resp(:ok, Html.export(ast))
-  end
-
   defp handle_load({:redirect, url}, conn) do
     conn
     |> Plugs.update_session(referer: current_path(conn))
-    |> put_resp_header("location", url)
-    |> send_resp(:found, "")
-  end
-
-  defp handle_load({:redirect, url, session_diff}, conn) do
-    conn
-    |> Plugs.update_session([{:referer, current_path(conn)} | session_diff])
     |> put_resp_header("location", url)
     |> send_resp(:found, "")
   end

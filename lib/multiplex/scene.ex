@@ -9,32 +9,36 @@ defmodule Multiplex.Scene do
   @doc """
   handle a load from the user
   return
-  {:ok, data, session_diff \\ []} for a data to be used in redering
-  {:redirect, url, session_diff \\ []} for an redirect
+  {:ok, data} for a data to be used in redering
+  {:redirect, url} for an redirect
   {:error, reason} for an error
   """
-  @callback handle_load(params :: map, path_info :: list, session :: map) ::
-              {:ok, map, list} | {:redirect, String.t(), list} | {:error, term}
+  @callback handle_load(params :: map, path_info :: list, token :: binary, session :: map) ::
+              {:ok, map} | {:redirect, String.t()} | {:error, term}
 
   @doc """
   handle a post from the user
   return
-  {:ok, data} to send a html patch only
-  {:ok, data, session_diff} to send a html patch and update the session
-  {:redirect, url, session_diff \\ []} for an redirect and the diff to update session
+  {:ok, data} to send a html patch
+  {:redirect, url} for an redirect
   {:error, reason}
   """
-  @callback handle_post(params :: map, path_info :: list, session :: map) ::
-              {:ok, map, list} | {:redirect, String.t(), list} | {:error, term}
+  @callback handle_post(params :: map, path_info :: list, token :: binary, session :: map) ::
+              {:ok, map} | {:redirect, String.t()} | {:error, term}
 
   @doc """
   handle a upload from the user
-  {:ok, data} to send a html patch only
-  {:ok, data, session_diff} to send a html patch and update the session
-  {:redirect, url, session_diff} for an redirect and the diff to update session
+  {:ok, data} to send a html patch
+  {:redirect, url} for an redirect
   {:error, reason}
   """
-  @callback handle_upload(data :: binary, attrs :: map, path_info :: list, session :: map) ::
+  @callback handle_upload(
+              data :: binary,
+              attrs :: map,
+              path_info :: list,
+              token :: binary,
+              session :: map
+            ) ::
               {:ok, map, list} | {:redirect, String.t(), list} | {:error, term}
 
   @doc """
@@ -60,10 +64,9 @@ defmodule Multiplex.Scene do
   {:redirect, url, session_diff} for a redirect to another url, with session diff
   {:error, reason} for an error
   """
-  def load(module, path_info, _token, session, params) do
-    case module.handle_load(params, path_info, session) do
+  def load(module, path_info, token, session, params) do
+    case module.handle_load(params, path_info, token, session) do
       {:ok, data} -> {:ok, module.render(data)}
-      {:ok, data, session_diff} -> {:ok, module.render(data), session_diff}
       ret -> ret
     end
   end
@@ -80,10 +83,9 @@ defmodule Multiplex.Scene do
   {:ok, data, session_diff}
   {:error, reason} for an error
   """
-  def upload(module, path_info, _token, session, body, attrs) do
-    case module.handle_upload(body, attrs, path_info, session) do
+  def upload(module, path_info, token, session, body, attrs) do
+    case module.handle_upload(body, attrs, path_info, token, session) do
       {:ok, data} -> {:ok, Html.make_patch(module.render(data))}
-      {:ok, data, session_diff} -> {:ok, Html.make_patch(module.render(data)), session_diff}
       error -> error
     end
   end
@@ -94,10 +96,9 @@ defmodule Multiplex.Scene do
   {:ok, data, session_diff}
   {:error, reason} for an error
   """
-  def post(module, path_info, _token, session, params) do
-    case module.handle_post(params, path_info, session) do
+  def post(module, path_info, token, session, params) do
+    case module.handle_post(params, path_info, token, session) do
       {:ok, data} -> {:ok, Html.make_patch(module.render(data))}
-      {:ok, data, session_diff} -> {:ok, Html.make_patch(module.render(data)), session_diff}
       error -> error
     end
   end
