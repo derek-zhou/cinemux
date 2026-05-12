@@ -9,41 +9,60 @@ var should_extract_template = true;
 var c2s_promise_top = null;
 
 // for polling
-var dom_version = "0.0";
-var theater_opened = false;
-var polling_in_progress = false;
+var polling_sources = [];
 
 function add_content(content) {
+    let source = null;
     // content is a bunch of templates
     for (const current of content.children) {
 	if (current instanceof HTMLTemplateElement) {
 	    let id = current.getAttribute("id");
-	    dom_fragments.set(id, current.content.cloneNode(true));
+	    let content = current.content;
+	    if (id == "_head") {
+		let redirect_meta = content.querySelector('meta[name="x-redirect-location"]');
+		if (redirect_meta) {
+		    let path = redirect_meta.content;
+		    console.log("redirecting to " + path);
+		    location = path;
+		}
+		let link = content.querySelector('link[rel="theater"]');
+		let version_meta = content.querySelector('meta[name="x-dom-version"]');
+		let status_meta = content.querySelector('meta[name="x-theater-status"]');
+		if (link) {
+		    let version = version_meta.content;
+		    let status = status_meta ? status_meta.content : "open";
+		    // if the status is anything other than open,
+		    // pretent the polling is still in progress to inhibit more polling
+		    source = {
+			href: link.getAttribute("href"),
+			version: version,
+			in_progress: status != "open"
+		    };
+		}
+	    } else {
+		dom_fragments.set(id, content.cloneNode(true));
+	    }
 	} else {
 	    console.error("Unrecognized patch item: " + current);
 	}
     }
     repaint_dirty = true;
-}
-
-function update_from_meta(head) {
-    if (head) {
-	let redirect_location = meta_get(head, "x-redirect-location");
-	if (redirect_location) {
-	    console.log("redirecting to " + redirect_location);
-	    location = redirect_location;
-	}
-	dom_version = meta_get(head, "x-dom-version") || dom_version;
-	theater_opened = meta_get(head, "x-theater-status") == "open";
-    }
+    return source;
 }
 
 function initial_paint() {
-    update_from_meta(document.head);
     let frag = extract_template(document.body);
     dom_fragments.set("_", frag);
     // extract is one time only
     should_extract_template = false;
+    let links = document.head.querySelectorAll('link[rel="theater"]');
+    for (const link of links) {
+	polling_sources.push({
+	    href: link.getAttribute("href"),
+	    version: "0.0",
+	    in_progress: false
+	})
+    }
     maybe_poll();
 }
 
@@ -107,7 +126,6 @@ function meta_get(head, name) {
 }
 
 function force_repaint() {
-    update_from_meta(dom_fragments.get("_head"));
     set_title(dom_fragments.get("_title"));
     let fragment = dom_fragments.get("_");
     let junk;
@@ -480,7 +498,10 @@ async function cb_request(prev, request, elem) {
 	repaint();
 	maybe_poll();
 	return;
-    } else if (response.status != 204) {
+    } else if (response.status == 410) {
+	// theater backend is gone, reload to reboot
+	location.reload();
+    } else if (response.status >= 400) {
 	console.error("Custom request failed");
     }
     progressBar.remove();
@@ -553,40 +574,45 @@ function upload(href, file, elem) {
     c2s_promise_top = cb_request(c2s_promise_top, upload_request(href, file), elem);
 }
 
-async function poll() {
-    polling_in_progress = true;
-    let request = new Request(location, {
-	mode: "same-origin",
-	cache: "no-store",
-	headers: {"x-requested-with": "XMLHttpRequest", "x-dom-version": dom_version},
-	credentials: "same-origin"
-    });
-    try {
-	let response = await fetch(request);
-	if (response.status == 200) {
-	    let text = await response.text();
-	    let template = document.createElement("template");
-	    template.innerHTML = text;
-	    add_content(template.content);
-	    repaint();
-	    polling_in_progress = false;
-	    maybe_poll();
-	} else if (response.status == 204) {
-	    polling_in_progress = false;
-	    maybe_poll();
-	} else {
-	    console.error("Fetch failed with status: " + response.status );
-	    polling_in_progress = false;
+async function poll(i) {
+    let source = polling_sources[i];
+    if (source && !source.in_progress) {
+	source.in_progress = true;
+	let request = new Request(source.href, {
+	    mode: "same-origin",
+	    cache: "no-store",
+	    headers: {"x-requested-with": "XMLHttpRequest", "x-dom-version": source.version},
+	    credentials: "same-origin"
+	});
+	try {
+	    let response = await fetch(request);
+	    if (response.status == 200) {
+		let text = await response.text();
+		let template = document.createElement("template");
+		template.innerHTML = text;
+		polling_sources[i] = add_content(template.content);
+		repaint();
+		maybe_poll();
+	    } else if (response.status == 204) {
+		source.in_progress = false;
+		maybe_poll();
+	    } else {
+		console.error("Fetch failed with status: " + response.status );
+		source.in_progress = false;
+	    }
+	} catch (err) {
+	    console.error("Fetch failed with error: " + err );
+	    source.in_progress = false;
 	}
-    } catch (err) {
-	console.error("Fetch failed with error: " + err );
-	polling_in_progress = false;
     }
 }
 
 function maybe_poll() {
-    if (!polling_in_progress && theater_opened && user_input_dirty_count == 0)
-	poll();
+    if (user_input_dirty_count == 0) {
+	for (let i = 0; i < polling_sources.length; i++) {
+	    poll(i);
+	}
+    }
 }
 
 document.addEventListener("visibilitychange", (e) => {

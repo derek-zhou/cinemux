@@ -12,6 +12,8 @@ defmodule Multiplex.Theater do
   use GenServer, restart: :transient
 
   defstruct module: nil,
+            # the path I am registered with
+            path: "",
             # current version of the state
             version: 0,
             show_pending?: false,
@@ -24,6 +26,7 @@ defmodule Multiplex.Theater do
 
   @type t :: %Theater{
           module: module,
+          path: String.t(),
           version: integer,
           show_pending?: boolean,
           assigns: term,
@@ -148,7 +151,7 @@ defmodule Multiplex.Theater do
   end
 
   def start_link(%{module: module, path: path, arg: arg}) do
-    GenServer.start_link(__MODULE__, {module, arg},
+    GenServer.start_link(__MODULE__, {module, path, arg},
       name: {:via, Registry, {module.registry(), path}}
     )
   end
@@ -241,7 +244,7 @@ defmodule Multiplex.Theater do
   end
 
   @impl true
-  def init({module, arg}) do
+  def init({module, path, arg}) do
     Process.flag(:trap_exit, true)
 
     case module.init(arg) do
@@ -249,7 +252,7 @@ defmodule Multiplex.Theater do
         {:error, reason}
 
       {:ok, assigns} ->
-        {:ok, %__MODULE__{module: module, assigns: assigns}, module.timeout(assigns)}
+        {:ok, %__MODULE__{module: module, path: path, assigns: assigns}, module.timeout(assigns)}
     end
   end
 
@@ -385,6 +388,11 @@ defmodule Multiplex.Theater do
   end
 
   @doc """
+  the link of this theater
+  """
+  def theater_link(%__MODULE__{path: path}), do: {:link, nil, rel: "theater", href: path}
+
+  @doc """
   the meta to indicate the status of the theater
   """
   def status_meta(status) do
@@ -392,7 +400,7 @@ defmodule Multiplex.Theater do
   end
 
   @doc """
-  the meta to indicate the status of the theater
+  the meta to indicate the redirection
   """
   def redirect_meta(url) do
     {:meta, nil, name: "x-redirect-location", content: Html.escape(url)}

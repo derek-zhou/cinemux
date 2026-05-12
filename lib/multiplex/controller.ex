@@ -106,9 +106,7 @@ defmodule Multiplex.Controller do
          {minor, ""} <- Integer.parse(minor) do
       {major, minor}
     else
-      _ ->
-        Logger.error("Failed to get DOM version from headers")
-        {0, 0}
+      _ -> {0, 0}
     end
   end
 

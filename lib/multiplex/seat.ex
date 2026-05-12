@@ -125,18 +125,10 @@ defmodule Multiplex.Seat do
   defp merge(map, nil), do: map
   defp merge(map, struct), do: Map.merge(map, Map.delete(struct, :__struct__))
 
-  defp add_theater_metas(%{"_head" => head} = map, theater, seat) do
-    Map.put(map, "_head", [theater_version_meta(theater, seat) | List.wrap(head)])
-  end
-
-  defp add_theater_metas(map, theater, seat) do
-    Map.put(map, "_head", [
-      theater_version_meta(theater, seat),
-      Theater.status_meta(:open)
-    ])
-  end
-
-  defp theater_version_meta(%Theater{version: major}, %__MODULE__{version: minor}) do
-    {:meta, nil, name: "x-dom-version", content: "#{major}.#{minor}"}
+  defp add_theater_metas(map, %Theater{version: major} = theater, %__MODULE__{version: minor}) do
+    head = Map.get(map, "_head")
+    head = [Theater.theater_link(theater) | List.wrap(head)]
+    head = [{:meta, nil, name: "x-dom-version", content: "#{major}.#{minor}"} | head]
+    Map.put(map, "_head", head)
   end
 end
