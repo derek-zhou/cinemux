@@ -37,7 +37,7 @@ function initial_paint() {
 	    in_progress: false
 	})
     }
-    maybe_poll();
+    poll_all();
 }
 
 function extract_template(elem) {
@@ -141,7 +141,7 @@ function perform_actions(e) {
 	focused.blur();
     user_input_dirty_count = 0;
     repaint();
-    maybe_poll();
+    poll_all();
 }
 
 function highlight(elem) {
@@ -296,7 +296,7 @@ class CustomInput extends HTMLElement {
 	    if (elem.value == this.initial_value && user_input_dirty_count > 0) {
 		user_input_dirty_count --;
 		repaint();
-		maybe_poll();
+		poll_all();
 	    }
 	    break;
 	}
@@ -477,7 +477,7 @@ async function cb_request(prev, request, elem) {
 	add_content(template.content);
 	// will destroy body, se we don't care aabout progress bar and disable element
 	repaint();
-	maybe_poll();
+	poll_all();
 	return;
     } else if (response.status == 410) {
 	// theater backend is gone, reload to reboot
@@ -555,10 +555,13 @@ function upload(href, file, elem) {
     c2s_promise_top = cb_request(c2s_promise_top, upload_request(href, file), elem);
 }
 
-async function poll(i) {
+async function poll_one(i) {
     let source = polling_sources[i];
-    if (source && !source.in_progress) {
-	source.in_progress = true;
+    if (!source || source.in_progress)
+	return;
+
+    source.in_progress = true;
+    while (user_input_dirty_count == 0) {
 	let request = new Request(source.href, {
 	    mode: "same-origin",
 	    cache: "no-store",
@@ -572,30 +575,30 @@ async function poll(i) {
 		let template = document.createElement("template");
 		template.innerHTML = text;
 		add_content(template.content);
-		source.in_progress = false;
 		source.version = response.headers.get("x-theater-version");
 		repaint();
-		maybe_poll();
-	    } else if (response.status == 204) {
+	    } else if (response.status == 410) {
+		// 410: gone means that the theater is closed, keep pretending in_progress
+		console.info("Theater is gone");
+		return;
+	    } else if (response.status >= 400) {
+		// in error state er return from the loop but user interaction can re-enter
+		console.error("Fetch failed with status: " + response.status);
 		source.in_progress = false;
-		maybe_poll();
-	    } else if (response.status != 410) {
-		// 410: gone means that the theater is closed
-		console.error("Fetch failed with status: " + response.status );
-		source.in_progress = false;
+		return;
 	    }
 	} catch (err) {
 	    console.error("Fetch failed with error: " + err );
 	    source.in_progress = false;
+	    return;
 	}
     }
+    source.in_progress = false;
 }
 
-function maybe_poll() {
-    if (user_input_dirty_count == 0) {
-	for (let i = 0; i < polling_sources.length; i++) {
-	    poll(i);
-	}
+function poll_all() {
+    for (let i = 0; i < polling_sources.length; i++) {
+	poll_one(i);
     }
 }
 
