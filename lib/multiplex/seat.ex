@@ -87,7 +87,7 @@ defmodule Multiplex.Seat do
     map =
       locale
       |> Gettext.with_locale(fn -> module.render(assigns) end)
-      |> add_theater_metas(theater, seat)
+      |> add_theater_link(theater)
 
     history = push_history(history, {theater.version, seat.version}, Html.make_patch(map))
     {history, map}
@@ -125,10 +125,9 @@ defmodule Multiplex.Seat do
   defp merge(map, nil), do: map
   defp merge(map, struct), do: Map.merge(map, Map.delete(struct, :__struct__))
 
-  defp add_theater_metas(map, %Theater{version: major} = theater, %__MODULE__{version: minor}) do
+  defp add_theater_link(map, theater) do
     head = Map.get(map, "_head")
     head = [Theater.theater_link(theater) | List.wrap(head)]
-    head = [{:meta, nil, name: "x-dom-version", content: "#{major}.#{minor}"} | head]
     Map.put(map, "_head", head)
   end
 end

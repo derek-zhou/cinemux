@@ -310,7 +310,9 @@ defmodule Multiplex.Theater do
 
           _ ->
             {seat, diff} = Seat.diff_and_update_seat(seat, state)
-            {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout}
+
+            {:reply, {:ok, diff, state.version, seat.version},
+             %{state | seats: Map.put(seats, token, seat)}, timeout}
         end
 
       :error ->
@@ -393,13 +395,6 @@ defmodule Multiplex.Theater do
   def theater_link(%__MODULE__{path: path}), do: {:link, nil, rel: "theater", href: path}
 
   @doc """
-  the meta to indicate the status of the theater
-  """
-  def status_meta(status) do
-    {:meta, nil, name: "x-theater-status", content: to_string(status)}
-  end
-
-  @doc """
   the meta to indicate the redirection
   """
   def redirect_meta(url) do
@@ -448,7 +443,7 @@ defmodule Multiplex.Theater do
 
       from ->
         {seat, diff} = Seat.diff_and_update_seat(seat, theater)
-        GenServer.reply(from, {:ok, diff})
+        GenServer.reply(from, {:ok, diff, theater.version, seat.version})
         seat
     end
   end

@@ -12,42 +12,16 @@ var c2s_promise_top = null;
 var polling_sources = [];
 
 function add_content(content) {
-    let source = null;
     // content is a bunch of templates
     for (const current of content.children) {
 	if (current instanceof HTMLTemplateElement) {
 	    let id = current.getAttribute("id");
-	    let content = current.content;
-	    if (id == "_head") {
-		let redirect_meta = content.querySelector('meta[name="x-redirect-location"]');
-		if (redirect_meta) {
-		    let path = redirect_meta.content;
-		    console.log("redirecting to " + path);
-		    location = path;
-		}
-		let link = content.querySelector('link[rel="theater"]');
-		let version_meta = content.querySelector('meta[name="x-dom-version"]');
-		let status_meta = content.querySelector('meta[name="x-theater-status"]');
-		if (link) {
-		    let version = version_meta.content;
-		    let status = status_meta ? status_meta.content : "open";
-		    // if the status is anything other than open,
-		    // pretent the polling is still in progress to inhibit more polling
-		    source = {
-			href: link.getAttribute("href"),
-			version: version,
-			in_progress: status != "open"
-		    };
-		}
-	    } else {
-		dom_fragments.set(id, content.cloneNode(true));
-	    }
+	    dom_fragments.set(id, current.content.cloneNode(true));
 	} else {
 	    console.error("Unrecognized patch item: " + current);
 	}
     }
     repaint_dirty = true;
-    return source;
 }
 
 function initial_paint() {
@@ -126,6 +100,13 @@ function meta_get(head, name) {
 }
 
 function force_repaint() {
+    let head = dom_fragments.get("_head");
+    if (head) {
+	let redirect_meta = head.querySelector('meta[name="x-redirect-location"]');
+	if (redirect_meta) {
+	    location = redirect_meta.content;
+	}
+    }
     set_title(dom_fragments.get("_title"));
     let fragment = dom_fragments.get("_");
     let junk;
@@ -581,7 +562,7 @@ async function poll(i) {
 	let request = new Request(source.href, {
 	    mode: "same-origin",
 	    cache: "no-store",
-	    headers: {"x-requested-with": "XMLHttpRequest", "x-dom-version": source.version},
+	    headers: {"x-requested-with": "XMLHttpRequest", "x-theater-version": source.version},
 	    credentials: "same-origin"
 	});
 	try {
@@ -590,13 +571,16 @@ async function poll(i) {
 		let text = await response.text();
 		let template = document.createElement("template");
 		template.innerHTML = text;
-		polling_sources[i] = add_content(template.content);
+		add_content(template.content);
+		source.in_progress = false;
+		source.version = response.headers.get("x-theater-version");
 		repaint();
 		maybe_poll();
 	    } else if (response.status == 204) {
 		source.in_progress = false;
 		maybe_poll();
-	    } else {
+	    } else if (response.status != 410) {
+		// 410: gone means that the theater is closed
 		console.error("Fetch failed with status: " + response.status );
 		source.in_progress = false;
 	    }

@@ -54,7 +54,7 @@ defmodule Multiplex.Controller do
         module
       ) do
     module
-    |> module.kind().poll(path_info, token, get_dom_version(conn))
+    |> module.kind().poll(path_info, token, get_theater_version(conn))
     |> handle_poll(conn)
   end
 
@@ -99,8 +99,8 @@ defmodule Multiplex.Controller do
     options
   end
 
-  defp get_dom_version(conn) do
-    with [str | _] <- get_req_header(conn, "x-dom-version"),
+  defp get_theater_version(conn) do
+    with [str | _] <- get_req_header(conn, "x-theater-version"),
          [major, minor] <- String.split(str, "."),
          {major, ""} <- Integer.parse(major),
          {minor, ""} <- Integer.parse(minor) do
@@ -134,9 +134,10 @@ defmodule Multiplex.Controller do
     %{type: type, subtype: subtype, filename: filename}
   end
 
-  defp handle_poll({:ok, data}, conn) do
+  defp handle_poll({:ok, data, major, minor}, conn) do
     conn
     |> put_resp_header("content-type", "text/html")
+    |> put_resp_header("x-theater-version", "#{major}.#{minor}")
     |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
   end
 
