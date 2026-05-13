@@ -555,9 +555,8 @@ function upload(href, file, elem) {
     c2s_promise_top = cb_request(c2s_promise_top, upload_request(href, file), elem);
 }
 
-async function poll_one(i) {
-    let source = polling_sources[i];
-    if (!source || source.in_progress)
+async function poll_one(source) {
+    if (source.in_progress)
 	return;
 
     source.in_progress = true;
@@ -584,22 +583,19 @@ async function poll_one(i) {
 	    } else if (response.status >= 400) {
 		// in error state er return from the loop but user interaction can re-enter
 		console.error("Fetch failed with status: " + response.status);
-		source.in_progress = false;
-		return;
+		break;
 	    }
 	} catch (err) {
 	    console.error("Fetch failed with error: " + err );
-	    source.in_progress = false;
-	    return;
+	    break;
 	}
     }
     source.in_progress = false;
 }
 
 function poll_all() {
-    for (let i = 0; i < polling_sources.length; i++) {
-	poll_one(i);
-    }
+    for (const source of polling_sources)
+	poll_one(source);
 }
 
 document.addEventListener("visibilitychange", (e) => {
