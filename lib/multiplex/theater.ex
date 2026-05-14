@@ -54,9 +54,9 @@ defmodule Multiplex.Theater do
   @callback init(arg :: term) :: {:ok, term} | {:error, term}
 
   @doc """
-  terminate the specific theater, do all clean up for assigns.
+  clean up the specific theater, return :terminate or :hibernate
   """
-  @callback terminate(assigns :: term) :: :ok
+  @callback cleanup(assigns :: term) :: :terminate | :hibernate
 
   @doc """
   render the specific theater with assigns, return a map of HTML ast
@@ -257,7 +257,15 @@ defmodule Multiplex.Theater do
   end
 
   @impl true
+  def terminate(:normal, _state), do: :ok
+
   def terminate(_reason, %__MODULE__{module: module, assigns: assigns, seats: seats}) do
+    Enum.each(seats, fn {_token, seat} -> Seat.terminate(seat) end)
+    module.cleanup(assigns)
+  end
+
+  @impl true
+  def handle_info(:timeout, %__MODULE__{module: module, assigns: assigns, seats: seats} = state) do
     registry = module.registry()
 
     registry
@@ -265,11 +273,12 @@ defmodule Multiplex.Theater do
     |> Enum.each(&Registry.unregister(registry, &1))
 
     Enum.each(seats, fn {_token, seat} -> Seat.terminate(seat) end)
-    module.terminate(assigns)
-  end
 
-  @impl true
-  def handle_info(:timeout, state), do: {:stop, :normal, state}
+    case module.cleanup(assigns) do
+      :terminate -> {:stop, :normal, %{state | seats: %{}}}
+      :hibernate -> {:noreply, %{state | seats: %{}}, :hibernate}
+    end
+  end
 
   @impl true
   def handle_info(
