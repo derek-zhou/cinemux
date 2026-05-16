@@ -51,7 +51,7 @@ defmodule Multiplex.Theater do
   @doc """
   init the specific theater, return an user theater state to be used as assigns or error
   """
-  @callback init(arg :: term) :: {:ok, term} | {:error, term}
+  @callback init(arg :: term) :: {:ok, term} | {:continue, term} | {:error, term}
 
   @doc """
   clean up the specific theater, return :terminate or :hibernate
@@ -79,6 +79,12 @@ defmodule Multiplex.Theater do
   return new_assigns
   """
   @callback handle_info(msg :: term, assigns :: term) :: term
+
+  @doc """
+  Invoked to handle continuation of init.
+  return new_assigns
+  """
+  @callback handle_continue(assigns :: term) :: term
 
   @doc """
   Invoked to handle posts from user
@@ -127,13 +133,15 @@ defmodule Multiplex.Theater do
   """
   @callback registry() :: atom
 
+  @optional_callbacks handle_continue: 1
+
   @doc """
   start the theater
   """
   def start(module, path, arg) do
     case DynamicSupervisor.start_child(
            module.supervisor(),
-           {__MODULE__, %{module: module, path: path, arg: arg}}
+           {__MODULE__, [module: module, path: path, arg: arg]}
          ) do
       {:ok, pid} -> {:ok, pid}
       :ignore -> {:error, "Ignored"}
@@ -150,10 +158,10 @@ defmodule Multiplex.Theater do
     }
   end
 
-  def start_link(%{module: module, path: path, arg: arg}) do
-    GenServer.start_link(__MODULE__, {module, path, arg},
-      name: {:via, Registry, {module.registry(), path}}
-    )
+  def start_link(args) do
+    module = args[:module]
+    path = args[:path]
+    GenServer.start_link(__MODULE__, args, name: {:via, Registry, {module.registry(), path}})
   end
 
   @doc """
@@ -244,7 +252,10 @@ defmodule Multiplex.Theater do
   end
 
   @impl true
-  def init({module, path, arg}) do
+  def init(args) do
+    module = args[:module]
+    path = args[:path]
+    arg = args[:arg]
     Process.flag(:trap_exit, true)
 
     case module.init(arg) do
@@ -253,7 +264,16 @@ defmodule Multiplex.Theater do
 
       {:ok, assigns} ->
         {:ok, %__MODULE__{module: module, path: path, assigns: assigns}, module.timeout(assigns)}
+
+      {:continue, assigns} ->
+        {:ok, %__MODULE__{module: module, path: path, assigns: assigns}, {:continue, nil}}
     end
+  end
+
+  @impl true
+  def handle_continue(_, %__MODULE__{module: module, assigns: assigns} = state) do
+    assigns = module.handle_continue(assigns)
+    {:ok, %{state | assigns: assigns}, module.timeout(assigns)}
   end
 
   @impl true
