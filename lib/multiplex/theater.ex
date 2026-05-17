@@ -40,7 +40,8 @@ defmodule Multiplex.Theater do
   the theater callback module should have some way to lookup augument itself, such via db
   If it cannot, return {:error reason}
   """
-  @callback start(path_info :: list, session :: map) :: {:ok, pid} | {:error, term}
+  @callback start(path_info :: list, session :: map, token :: binary) ::
+              {:ok, pid} | {:error, term}
 
   @doc """
   boot the specific theater, return {:ok, path} to find the theater or an error
@@ -110,8 +111,14 @@ defmodule Multiplex.Theater do
   Invoked to generate a black flash storage from the theater assigns and the user session
   callback module can block unwanted user from entering
   """
-  @callback init_flashes(assigns :: term, params :: map, session :: map, seats :: integer) ::
-              {:ok, term} | {:error, term} | {:redirect, String.t(), map}
+  @callback init_flashes(
+              assigns :: term,
+              params :: map,
+              session :: map,
+              seats :: integer,
+              token :: binary
+            ) ::
+              {:ok, term} | {:error, term}
 
   @doc """
   return the module Scene
