@@ -175,7 +175,7 @@ defmodule Multiplex.Theater do
   initial page load of the theater
   """
   def load(module, path_info, token, session, params) do
-    case join(module, path_info, session) do
+    case join(module, path_info, session, token) do
       {:ok, pid} ->
         try do
           GenServer.call(pid, {:load, token, session, params, Gettext.get_locale()})
@@ -234,7 +234,7 @@ defmodule Multiplex.Theater do
     end
   end
 
-  defp join(module, path_info, session) do
+  defp join(module, path_info, session, token) do
     path =
       path_info
       |> Enum.map(&["/", &1])
@@ -242,7 +242,7 @@ defmodule Multiplex.Theater do
 
     case Registry.lookup(module.registry(), path) do
       [{pid, _}] -> {:ok, pid}
-      _ -> module.start(path_info, session)
+      _ -> module.start(path_info, session, token)
     end
   end
 
@@ -370,7 +370,7 @@ defmodule Multiplex.Theater do
         {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout}
 
       :error ->
-        case module.init_flashes(assigns, params, session, Enum.count(seats)) do
+        case module.init_flashes(assigns, params, session, Enum.count(seats), token) do
           {:ok, flashes} ->
             {seat, diff} = Seat.load_and_update_seat(Seat.init(flashes, locale), state)
             {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout}
