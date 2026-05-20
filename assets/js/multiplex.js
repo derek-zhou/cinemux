@@ -416,6 +416,7 @@ class CustomAction extends HTMLElement {
 	    // assigning to location has side effect, so to minimize unnecessary churn
 	    if (location.hash != href) {
 		location.hash = href;
+		repaint_dirty = true;
 	    }
 	    break;
 	case "stash":
