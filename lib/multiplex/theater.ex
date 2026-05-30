@@ -95,6 +95,15 @@ defmodule Multiplex.Theater do
               {new_flashes :: term, new_assigns :: term}
 
   @doc """
+  Invoked to perform side effect requested by the user, state is not changing
+  {:ok, data} to send a html patch
+  {:redirect, url} for an redirect
+  {:error, reason}
+  """
+  @callback side_effect(params :: map, flashes :: term, assigns :: term, token :: binary) ::
+              {:ok, map} | {:redirect, String.t()} | {:error, term}
+
+  @doc """
   Invoked to handle uploads from user
   return {new_flashes, new_assigns}
   """
@@ -228,6 +237,24 @@ defmodule Multiplex.Theater do
     case rejoin(module, path_info) do
       {:ok, pid} ->
         GenServer.cast(pid, {:post, token, params})
+
+      error ->
+        error
+    end
+  end
+
+  @doc """
+  incremental get to the theater, synchronous handling
+  """
+  def get(module, path_info, token, _session, params) do
+    case rejoin(module, path_info) do
+      {:ok, pid} ->
+        try do
+          GenServer.call(pid, {:get, token, params})
+        catch
+          :exit, {:noproc, _} -> {:error, :gone}
+          _kind, _value -> {:error, :internal_server_error}
+        end
 
       error ->
         error
@@ -378,6 +405,21 @@ defmodule Multiplex.Theater do
           error ->
             {:reply, error, state, timeout}
         end
+    end
+  end
+
+  @impl true
+  def handle_call(
+        {:get, token, params},
+        _from,
+        %__MODULE__{module: module, assigns: assigns, seats: seats} = state
+      ) do
+    # get is for side effects outside the theater/seat state
+    timeout = module.timeout(assigns)
+
+    case Map.fetch(seats, token) do
+      {:ok, seat} -> {:reply, Seat.side_effect(seat, state, params, token), state, timeout}
+      :error -> {:reply, {:error, :gone}, state, timeout}
     end
   end
 

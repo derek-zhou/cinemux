@@ -47,14 +47,15 @@ defmodule Multiplex.Controller do
         %Plug.Conn{
           private: %{
             theater_session_token: token,
-            theater_access_type: :polling
+            theater_access_type: :polling,
+            theater_version: version
           },
           path_info: path_info
         } = conn,
         module
       ) do
     module
-    |> module.kind().poll(path_info, token, get_theater_version(conn))
+    |> module.kind().poll(path_info, token, version)
     |> handle_poll(conn)
   end
 
@@ -94,20 +95,26 @@ defmodule Multiplex.Controller do
     |> handle_update(conn)
   end
 
+  def call(
+        %Plug.Conn{
+          private: %{
+            theater_session_token: token,
+            theater_access_type: :getting,
+            plug_session: session
+          },
+          path_info: path_info,
+          params: params
+        } = conn,
+        module
+      ) do
+    module
+    |> module.kind().get(path_info, token, session, params)
+    |> handle_update(conn)
+  end
+
   def init(options) do
     # initialize options
     options
-  end
-
-  defp get_theater_version(conn) do
-    with [str | _] <- get_req_header(conn, "x-theater-version"),
-         [major, minor] <- String.split(str, "."),
-         {major, ""} <- Integer.parse(major),
-         {minor, ""} <- Integer.parse(minor) do
-      {major, minor}
-    else
-      _ -> {0, 0}
-    end
   end
 
   defp content_type(conn) do

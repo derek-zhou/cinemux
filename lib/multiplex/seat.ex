@@ -67,6 +67,17 @@ defmodule Multiplex.Seat do
     %{seat | flashes: flashes, version: version + 1}
   end
 
+  def side_effect(
+        %__MODULE__{locale: locale, flashes: flashes},
+        %Theater{module: module, assigns: assigns},
+        params,
+        token
+      ) do
+    Gettext.with_locale(locale, fn ->
+      module.side_effect(params, flashes, assigns, token)
+    end)
+  end
+
   def load_and_update_seat(seat, theater) do
     {history, map} = make_history(seat, theater)
     {%{seat | history: Enum.take(history, @kept_histories)}, map}

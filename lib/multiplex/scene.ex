@@ -102,4 +102,17 @@ defmodule Multiplex.Scene do
       error -> error
     end
   end
+
+  @doc """
+  incremental get to the scene, treated the same as a post
+  {:ok, session_diff}
+  {:ok, data, session_diff}
+  {:error, reason} for an error
+  """
+  def get(module, path_info, token, session, params) do
+    case module.handle_post(params, path_info, token, session) do
+      {:ok, data} -> {:ok, Html.make_patch(module.render(data))}
+      error -> error
+    end
+  end
 end

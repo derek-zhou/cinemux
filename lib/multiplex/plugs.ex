@@ -46,7 +46,8 @@ defmodule Multiplex.Plugs do
   @doc """
   Validate that the required headers are there. A theater load could be:
   * initial load, GET from browser
-  * subsequent polling, GET from XHR
+  * subsequent polling, GET from XHR with a version in the header
+  * subsequent getting, GET from XHR without a version in the header
   * client action, POST from XHR
   """
   def validate_theater(conn, _opts) do
@@ -55,10 +56,25 @@ defmodule Multiplex.Plugs do
     case List.first(get_req_header(conn, "x-requested-with")) do
       "XMLHttpRequest" ->
         cond do
-          conn.method in @unprotected_methods -> put_private(conn, :theater_access_type, :polling)
-          is_nil(origin) -> forbidden(conn)
-          !origin_allowed?(conn, URI.parse(origin)) -> forbidden(conn)
-          true -> put_private(conn, :theater_access_type, :action)
+          conn.method in @unprotected_methods ->
+            case get_theater_version(conn) do
+              nil ->
+                put_private(conn, :theater_access_type, :getting)
+
+              version ->
+                conn
+                |> put_private(:theater_access_type, :polling)
+                |> put_private(:theater_version, version)
+            end
+
+          is_nil(origin) ->
+            forbidden(conn)
+
+          !origin_allowed?(conn, URI.parse(origin)) ->
+            forbidden(conn)
+
+          true ->
+            put_private(conn, :theater_access_type, :action)
         end
 
       _ ->
@@ -168,6 +184,17 @@ defmodule Multiplex.Plugs do
         [lang | _tail] -> if Enum.member?(supported, lang), do: lang
         _ -> nil
       end
+    end
+  end
+
+  defp get_theater_version(conn) do
+    with [str | _] <- get_req_header(conn, "x-theater-version"),
+         [major, minor] <- String.split(str, "."),
+         {major, ""} <- Integer.parse(major),
+         {minor, ""} <- Integer.parse(minor) do
+      {major, minor}
+    else
+      _ -> nil
     end
   end
 end
