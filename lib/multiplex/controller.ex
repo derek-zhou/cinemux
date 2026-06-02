@@ -181,8 +181,9 @@ defmodule Multiplex.Controller do
 
   defp handle_update({:redirect, url}, conn) do
     conn
-    |> put_resp_header("location", url)
-    |> send_resp(:found, "")
+    |> put_resp_header("x-redirect-location", url)
+    |> put_resp_header("content-type", "text/plain")
+    |> send_resp(:no_content, "")
   end
 
   defp handle_update({:error, reason}, conn) when is_atom(reason) do
