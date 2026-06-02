@@ -6,7 +6,7 @@ defmodule Multiplex.Theater do
   # make polling timeout somewhat smaller than running timeout to keep theater running
   @polling_timeout 540_000
 
-  alias Multiplex.{Seat, Theater, Html}
+  alias Multiplex.{Seat, Theater}
 
   require Logger
   use GenServer, restart: :transient
@@ -96,12 +96,12 @@ defmodule Multiplex.Theater do
 
   @doc """
   Invoked to perform side effect requested by the user, state is not changing
-  {:ok, data} to send a html patch
+  :ok if there is nothing to do
   {:redirect, url} for an redirect
   {:error, reason}
   """
-  @callback side_effect(params :: map, flashes :: term, assigns :: term, token :: binary) ::
-              {:ok, map} | {:redirect, String.t()} | {:error, term}
+  @callback dispatch(params :: map, flashes :: term, assigns :: term) ::
+              :ok | {:redirect, String.t()} | {:error, term}
 
   @doc """
   Invoked to handle uploads from user
@@ -244,13 +244,16 @@ defmodule Multiplex.Theater do
   end
 
   @doc """
-  incremental get to the theater, synchronous handling
+  use the scene to dispatch to a new location
+  :ok for no action
+  {:redirect, url} for a redirect to another url
+  {:error, reason} for an error
   """
-  def get(module, path_info, token, _session, params) do
+  def dispatch(module, path_info, token, params) do
     case rejoin(module, path_info) do
       {:ok, pid} ->
         try do
-          GenServer.call(pid, {:get, token, params})
+          GenServer.call(pid, {:dispatch, token, params})
         catch
           :exit, {:noproc, _} -> {:error, :gone}
           _kind, _value -> {:error, :internal_server_error}
@@ -410,7 +413,7 @@ defmodule Multiplex.Theater do
 
   @impl true
   def handle_call(
-        {:get, token, params},
+        {:dispatch, token, params},
         _from,
         %__MODULE__{module: module, assigns: assigns, seats: seats} = state
       ) do
@@ -418,7 +421,7 @@ defmodule Multiplex.Theater do
     timeout = module.timeout(assigns)
 
     case Map.fetch(seats, token) do
-      {:ok, seat} -> {:reply, Seat.side_effect(seat, state, params, token), state, timeout}
+      {:ok, seat} -> {:reply, Seat.dispatch(seat, state, params), state, timeout}
       :error -> {:reply, {:error, :gone}, state, timeout}
     end
   end
@@ -471,13 +474,6 @@ defmodule Multiplex.Theater do
   the link of this theater
   """
   def theater_link(%__MODULE__{path: path}), do: {:link, nil, rel: "theater", href: path}
-
-  @doc """
-  the meta to indicate the redirection
-  """
-  def redirect_meta(url) do
-    {:meta, nil, name: "x-redirect-location", content: Html.escape(url)}
-  end
 
   defp show(%__MODULE__{show_pending?: true} = state), do: state
 

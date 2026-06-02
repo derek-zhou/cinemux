@@ -5,20 +5,22 @@ defmodule Multiplex.Controller do
 
   1. initial page load (GET from the browser)
       1. success, render HTML
-      2. redirect with session update
+      2. redirect
       3. error
 
-  2. polling (GET from js)
+  2. polling (GET from js with version)
       1. success, render HTML
       2. error
 
-  3. file upload  (POST from js with unfetched body params)
-      1. success with no content but with session update
-      2. success, render HTML with session update
-      3. redirect with session update
+  3. polling (GET from js, without version)
+      1. success with no content
+      2. success, render HTML
+      3. redirect
       4. error
 
-  4. form posting (POST from js), same possible outcomes as above
+  4. file upload (POST from js with unfetched body params) same possible outcomes as above
+
+  5. form posting (POST from js), same possible outcomes as above
   """
 
   import Plug.Conn
@@ -47,7 +49,7 @@ defmodule Multiplex.Controller do
         %Plug.Conn{
           private: %{
             theater_session_token: token,
-            theater_access_type: :polling,
+            theater_access_type: :updating,
             theater_version: version
           },
           path_info: path_info
@@ -57,6 +59,22 @@ defmodule Multiplex.Controller do
     module
     |> module.kind().poll(path_info, token, version)
     |> handle_poll(conn)
+  end
+
+  def call(
+        %Plug.Conn{
+          private: %{
+            theater_session_token: token,
+            theater_access_type: :updating
+          },
+          path_info: path_info,
+          params: params
+        } = conn,
+        module
+      ) do
+    module
+    |> module.kind().dispatch(path_info, token, params)
+    |> handle_update(conn)
   end
 
   def call(
@@ -92,23 +110,6 @@ defmodule Multiplex.Controller do
       ) do
     module
     |> module.kind().post(path_info, token, session, params)
-    |> handle_update(conn)
-  end
-
-  def call(
-        %Plug.Conn{
-          private: %{
-            theater_session_token: token,
-            theater_access_type: :getting,
-            plug_session: session
-          },
-          path_info: path_info,
-          params: params
-        } = conn,
-        module
-      ) do
-    module
-    |> module.kind().get(path_info, token, session, params)
     |> handle_update(conn)
   end
 
@@ -179,12 +180,9 @@ defmodule Multiplex.Controller do
   end
 
   defp handle_update({:redirect, url}, conn) do
-    # send a custom meta and let js to do the redirect
-    data = [{"_head", {:meta, nil, name: "x-redirect-location", content: Html.escape(url)}}]
-
     conn
-    |> put_resp_header("content-type", "text/html")
-    |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
+    |> put_resp_header("location", url)
+    |> send_resp(:found, "")
   end
 
   defp handle_update({:error, reason}, conn) when is_atom(reason) do

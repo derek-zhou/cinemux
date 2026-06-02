@@ -100,13 +100,6 @@ function meta_get(head, name) {
 }
 
 function force_repaint() {
-    let head = dom_fragments.get("_head");
-    if (head) {
-	let redirect_meta = head.querySelector('meta[name="x-redirect-location"]');
-	if (redirect_meta) {
-	    location = redirect_meta.content;
-	}
-    }
     set_title(dom_fragments.get("_title"));
     let fragment = dom_fragments.get("_");
     let junk;
@@ -480,6 +473,9 @@ async function cb_request(prev, request, elem) {
 	repaint();
 	poll_all();
 	return;
+    } else if (response.status == 302) {
+	// redirect received
+	location = response.headers.get("location");
     } else if (response.status == 410) {
 	// theater backend is gone, reload to reboot
 	location.reload();
@@ -494,6 +490,7 @@ function get_request(href) {
     return new Request(href, {
 	mode: "same-origin",
 	cache: "no-store",
+	redirect: "manual",
 	headers: {"x-requested-with": "XMLHttpRequest"},
 	credentials: "same-origin"
     });
@@ -505,6 +502,7 @@ function post_request(href, data) {
 	body: data,
 	mode: "same-origin",
 	cache: "no-store",
+	redirect: "manual",
 	headers: {"x-requested-with": "XMLHttpRequest"},
 	credentials: "same-origin"
     });
@@ -527,6 +525,7 @@ function upload_request(href, file) {
 	body: file,
 	mode: "same-origin",
 	cache: "no-store",
+	redirect: "manual",
 	headers: {
 	    "x-requested-with": "XMLHttpRequest",
 	    "Content-Type": mime,

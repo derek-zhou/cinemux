@@ -67,15 +67,12 @@ defmodule Multiplex.Seat do
     %{seat | flashes: flashes, version: version + 1}
   end
 
-  def side_effect(
-        %__MODULE__{locale: locale, flashes: flashes},
+  def dispatch(
+        %__MODULE__{flashes: flashes},
         %Theater{module: module, assigns: assigns},
-        params,
-        token
+        params
       ) do
-    Gettext.with_locale(locale, fn ->
-      module.side_effect(params, flashes, assigns, token)
-    end)
+    module.dispatch(params, flashes, assigns)
   end
 
   def load_and_update_seat(seat, theater) do

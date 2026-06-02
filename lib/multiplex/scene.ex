@@ -17,6 +17,15 @@ defmodule Multiplex.Scene do
               {:ok, map} | {:redirect, String.t()} | {:error, term}
 
   @doc """
+  let callback module to decide the next url
+  return
+  :ok for no action
+  {:redirect, url} for an redirect
+  {:error, reason}
+  """
+  @callback dispatch(params :: map) :: :ok | {:redirect, String.t()} | {:error, term}
+
+  @doc """
   handle a post from the user
   return
   {:ok, data} to send a html patch
@@ -61,7 +70,7 @@ defmodule Multiplex.Scene do
   initial page load of the scene
   return
   {:ok, data} for a html AST (base layer) or a html AST map
-  {:redirect, url, session_diff} for a redirect to another url, with session diff
+  {:redirect, url} for a redirect to another url
   {:error, reason} for an error
   """
   def load(module, path_info, token, session, params) do
@@ -79,8 +88,9 @@ defmodule Multiplex.Scene do
   @doc """
   upload of opaque data to the scene
   return
-  {:ok, session_diff}
-  {:ok, data, session_diff}
+  :ok for no action
+  {:ok, data} for html patch
+  {:redirect, url} for a redirect to another url
   {:error, reason} for an error
   """
   def upload(module, path_info, token, session, body, attrs) do
@@ -92,8 +102,9 @@ defmodule Multiplex.Scene do
 
   @doc """
   form post to the scene
-  {:ok, session_diff}
-  {:ok, data, session_diff}
+  :ok for no action
+  {:ok, data} for html patch
+  {:redirect, url} for a redirect to another url
   {:error, reason} for an error
   """
   def post(module, path_info, token, session, params) do
@@ -104,15 +115,10 @@ defmodule Multiplex.Scene do
   end
 
   @doc """
-  incremental get to the scene, treated the same as a post
-  {:ok, session_diff}
-  {:ok, data, session_diff}
+  use the scene to dispatch to a new location
+  :ok for no action
+  {:redirect, url} for a redirect to another url
   {:error, reason} for an error
   """
-  def get(module, path_info, token, session, params) do
-    case module.handle_post(params, path_info, token, session) do
-      {:ok, data} -> {:ok, Html.make_patch(module.render(data))}
-      error -> error
-    end
-  end
+  def dispatch(module, _path_info, _token, params), do: module.dispatch(params)
 end
