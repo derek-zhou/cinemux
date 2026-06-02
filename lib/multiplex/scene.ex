@@ -17,15 +17,6 @@ defmodule Multiplex.Scene do
               {:ok, map} | {:redirect, String.t()} | {:error, term}
 
   @doc """
-  let callback module to decide the next url
-  return
-  :ok for no action
-  {:redirect, url} for an redirect
-  {:error, reason}
-  """
-  @callback dispatch(params :: map) :: :ok | {:redirect, String.t()} | {:error, term}
-
-  @doc """
   handle a post from the user
   return
   {:ok, data} to send a html patch
@@ -115,10 +106,7 @@ defmodule Multiplex.Scene do
   end
 
   @doc """
-  use the scene to dispatch to a new location
-  :ok for no action
-  {:redirect, url} for a redirect to another url
-  {:error, reason} for an error
+  scene does not support dispatching, use post instead
   """
-  def dispatch(module, _path_info, _token, params), do: module.dispatch(params)
+  def dispatch(_, _, _, _), do: {:error, :not_acceptable}
 end
