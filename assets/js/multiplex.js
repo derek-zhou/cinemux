@@ -575,6 +575,11 @@ async function poll_one(source) {
 		add_content(template.content);
 		source.version = response.headers.get("x-theater-version");
 		repaint();
+	    } else if (response.status == 204) {
+		// no content could contain redirect
+		let loc = response.headers.get("x-redirect-location");
+		if (loc)
+		    location = loc;
 	    } else if (response.status == 410) {
 		// 410: gone means that the theater is closed, keep pretending in_progress
 		console.info("Theater is gone");

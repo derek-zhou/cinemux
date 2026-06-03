@@ -149,6 +149,13 @@ defmodule Multiplex.Controller do
     |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
   end
 
+  defp handle_poll({:redirect, url}, conn) do
+    conn
+    |> put_resp_header("x-redirect-location", url)
+    |> put_resp_header("content-type", "text/plain")
+    |> send_resp(:no_content, "")
+  end
+
   defp handle_poll({:error, reason}, conn) when is_atom(reason) do
     conn
     |> put_resp_header("content-type", "text/plain")

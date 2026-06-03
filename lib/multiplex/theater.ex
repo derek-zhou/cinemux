@@ -309,8 +309,7 @@ defmodule Multiplex.Theater do
 
   @impl true
   def handle_continue(_, %__MODULE__{module: module, assigns: assigns} = state) do
-    assigns = module.handle_continue(assigns)
-    {:ok, %{state | assigns: assigns}, module.timeout(assigns)}
+    {:noreply, %{state | assigns: module.handle_continue(assigns)}, module.timeout(assigns)}
   end
 
   @impl true
@@ -375,10 +374,16 @@ defmodule Multiplex.Theater do
             {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout}
 
           _ ->
-            {seat, diff} = Seat.diff_and_update_seat(seat, state)
+            case Seat.dispatch(seat, state) do
+              :ok ->
+                {seat, diff} = Seat.diff_and_update_seat(seat, state)
 
-            {:reply, {:ok, diff, state.version, seat.version},
-             %{state | seats: Map.put(seats, token, seat)}, timeout}
+                {:reply, {:ok, diff, state.version, seat.version},
+                 %{state | seats: Map.put(seats, token, seat)}, timeout}
+
+              ret ->
+                {:reply, ret, %{state | seats: Map.put(seats, token, seat)}, timeout}
+            end
         end
 
       :error ->
