@@ -70,7 +70,7 @@ defmodule Multiplex.Seat do
   def dispatch(
         %__MODULE__{flashes: flashes},
         %Theater{module: module, assigns: assigns},
-        params \\ %{}
+        params
       ) do
     module.dispatch(params, flashes, assigns)
   end

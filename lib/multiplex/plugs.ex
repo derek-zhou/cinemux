@@ -4,7 +4,7 @@ defmodule Multiplex.Plugs do
   """
   import Plug.Conn
 
-  @unprotected_methods ~w(HEAD GET OPTIONS)
+  @unprotected ~w(HEAD GET OPTIONS)
   @session_key "roastidious_client_token"
   # current chrome/firefox upper limit
   @max_age 400 * 24 * 3600
@@ -55,24 +55,15 @@ defmodule Multiplex.Plugs do
     case List.first(get_req_header(conn, "x-requested-with")) do
       "XMLHttpRequest" ->
         cond do
-          conn.method in @unprotected_methods ->
-            conn
-            |> get_theater_version()
-            |> put_private(:theater_access_type, :updating)
-
-          is_nil(origin) ->
-            forbidden(conn)
-
-          !origin_allowed?(conn, URI.parse(origin)) ->
-            forbidden(conn)
-
-          true ->
-            put_private(conn, :theater_access_type, :action)
+          conn.method in @unprotected -> put_private(conn, :theater_access_type, :updating)
+          is_nil(origin) -> forbidden(conn)
+          !origin_allowed?(conn, URI.parse(origin)) -> forbidden(conn)
+          true -> put_private(conn, :theater_access_type, :action)
         end
 
       _ ->
         cond do
-          conn.method in @unprotected_methods -> put_private(conn, :theater_access_type, :load)
+          conn.method in @unprotected -> put_private(conn, :theater_access_type, :load)
           true -> forbidden(conn)
         end
     end
@@ -177,17 +168,6 @@ defmodule Multiplex.Plugs do
         [lang | _tail] -> if Enum.member?(supported, lang), do: lang
         _ -> nil
       end
-    end
-  end
-
-  defp get_theater_version(conn) do
-    with [str | _] <- get_req_header(conn, "x-theater-version"),
-         [major, minor] <- String.split(str, "."),
-         {major, ""} <- Integer.parse(major),
-         {minor, ""} <- Integer.parse(minor) do
-      put_private(conn, :theater_version, {major, minor})
-    else
-      _ -> conn
     end
   end
 end

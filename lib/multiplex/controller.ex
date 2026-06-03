@@ -49,22 +49,6 @@ defmodule Multiplex.Controller do
         %Plug.Conn{
           private: %{
             theater_session_token: token,
-            theater_access_type: :updating,
-            theater_version: version
-          },
-          path_info: path_info
-        } = conn,
-        module
-      ) do
-    module
-    |> module.kind().poll(path_info, token, version)
-    |> handle_poll(conn)
-  end
-
-  def call(
-        %Plug.Conn{
-          private: %{
-            theater_session_token: token,
             theater_access_type: :updating
           },
           path_info: path_info,
@@ -73,7 +57,7 @@ defmodule Multiplex.Controller do
         module
       ) do
     module
-    |> module.kind().dispatch(path_info, token, params)
+    |> module.kind().dispatch(path_info, token, params, get_theater_version(conn))
     |> handle_update(conn)
   end
 
@@ -142,38 +126,6 @@ defmodule Multiplex.Controller do
     %{type: type, subtype: subtype, filename: filename}
   end
 
-  defp handle_poll({:ok, data, major, minor}, conn) do
-    conn
-    |> put_resp_header("content-type", "text/html")
-    |> put_resp_header("x-theater-version", "#{major}.#{minor}")
-    |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
-  end
-
-  defp handle_poll({:redirect, url}, conn) do
-    conn
-    |> put_resp_header("x-redirect-location", url)
-    |> put_resp_header("content-type", "text/plain")
-    |> send_resp(:no_content, "")
-  end
-
-  defp handle_poll({:error, reason}, conn) when is_atom(reason) do
-    conn
-    |> put_resp_header("content-type", "text/plain")
-    |> send_resp(reason, to_string(reason))
-  end
-
-  defp handle_poll({:error, reason}, conn) do
-    conn
-    |> put_resp_header("content-type", "text/plain")
-    |> send_resp(:bad_request, inspect(reason))
-  end
-
-  defp handle_poll(_, conn) do
-    conn
-    |> put_resp_header("content-type", "text/plain")
-    |> send_resp(:internal_server_error, "")
-  end
-
   defp handle_update(:ok, conn) do
     conn
     |> put_resp_header("content-type", "text/plain")
@@ -183,6 +135,13 @@ defmodule Multiplex.Controller do
   defp handle_update({:ok, data}, conn) do
     conn
     |> put_resp_header("content-type", "text/html")
+    |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
+  end
+
+  defp handle_update({:ok, data, major, minor}, conn) do
+    conn
+    |> put_resp_header("content-type", "text/html")
+    |> put_resp_header("x-theater-version", "#{major}.#{minor}")
     |> send_resp(:ok, Html.export(Html.patch_to_templates(data)))
   end
 
@@ -261,4 +220,15 @@ defmodule Multiplex.Controller do
   defp current_path(%Plug.Conn{request_path: path, query_string: nil}), do: path
   defp current_path(%Plug.Conn{request_path: path, query_string: ""}), do: path
   defp current_path(%Plug.Conn{request_path: path, query_string: query}), do: "#{path}?#{query}"
+
+  defp get_theater_version(conn) do
+    with [str | _] <- get_req_header(conn, "x-theater-version"),
+         [major, minor] <- String.split(str, "."),
+         {major, ""} <- Integer.parse(major),
+         {minor, ""} <- Integer.parse(minor) do
+      {major, minor}
+    else
+      _ -> nil
+    end
+  end
 end
