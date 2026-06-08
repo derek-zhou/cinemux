@@ -53,7 +53,7 @@ To navigate to a static or public theater, one simply follows a link. To navigat
 4 fetch based accesses to a running theater are defined:
 
 * GET with a version embedded in the headers. This is a long poll: I have page version X.Y, what is the latest? The theater will reply with rendered html patch once states are updated. 
-* GET with a query string. This is mainly for side effects such as booting another theater and redirect to it. GETs cannot mutate state of the theater.
+* GET with a query string. This is mainly for booting another theater and redirect to it. GETs cannot mutate state of the theater.
 * POST with params (either from a form or programably). This is the main way to interact with the theater. There will be no content from the reply; however, the theater-wide states and the per-seat state may be mutated and any page update will be delivered through the long poll.
 * POST with opaque body. This is mainly to implement file upload. The possible outcomes are similar to the form POST. 
 
