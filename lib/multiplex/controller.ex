@@ -65,6 +65,7 @@ defmodule Multiplex.Controller do
         %Plug.Conn{
           private: %{
             theater_session_token: token,
+            theater_access_type: :action,
             plug_session: session
           },
           body_params: %Plug.Conn.Unfetched{},

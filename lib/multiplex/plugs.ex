@@ -21,22 +21,19 @@ defmodule Multiplex.Plugs do
   def make_session(conn, opts) do
     storage_module = Keyword.get(opts, :session_storage)
 
+    conn =
+      conn
+      |> put_private(:plug_session_fetch, :done)
+      |> put_private(:plug_session_storage, storage_module)
+
     with {:ok, session_key} <- Map.fetch(conn.cookies, @session_key),
-         {:ok, token} <- Base.decode64(session_key),
-         session when session != [] <- storage_module.fetch(token) do
+         {:ok, token} <- Base.decode64(session_key) do
       conn
       |> put_private(:theater_session_token, token)
-      |> put_private(:plug_session_fetch, :done)
-      |> put_private(:plug_session, Map.new(session))
-      |> put_private(:plug_session_storage, storage_module)
+      |> put_private(:plug_session, Map.new(storage_module.fetch(token)))
     else
       _ ->
-        conn
-        |> put_private(:theater_session_token, storage_module.new_token())
-        |> put_private(:plug_session_fetch, :done)
-        |> put_private(:plug_session, %{})
-        |> put_private(:plug_session_storage, storage_module)
-        |> register_before_send(&set_session_cookie/1)
+        put_private(conn, :plug_session, %{})
     end
   end
 
@@ -52,22 +49,46 @@ defmodule Multiplex.Plugs do
     case List.first(get_req_header(conn, "x-requested-with")) do
       "XMLHttpRequest" ->
         cond do
-          conn.method in @unprotected -> put_private(conn, :theater_access_type, :updating)
-          is_nil(origin) -> forbidden(conn)
-          !origin_allowed?(conn, URI.parse(origin)) -> forbidden(conn)
-          true -> put_private(conn, :theater_access_type, :action)
+          conn.method in @unprotected ->
+            conn
+            |> ensure_token()
+            |> put_private(:theater_access_type, :updating)
+
+          is_nil(origin) ->
+            forbidden(conn)
+
+          !origin_allowed?(conn, URI.parse(origin)) ->
+            forbidden(conn)
+
+          true ->
+            conn
+            |> ensure_token()
+            |> put_private(:theater_access_type, :action)
         end
 
       _ ->
         cond do
-          conn.method in @unprotected -> put_private(conn, :theater_access_type, :load)
-          true -> forbidden(conn)
+          conn.method in @unprotected ->
+            conn
+            |> ensure_token()
+            |> put_private(:theater_access_type, :load)
+
+          true ->
+            forbidden(conn)
         end
     end
   end
 
   defp set_session_cookie(%Plug.Conn{private: %{theater_session_token: token}} = conn) do
     put_resp_cookie(conn, @session_key, Base.encode64(token), max_age: @max_age)
+  end
+
+  defp ensure_token(%Plug.Conn{private: %{theater_session_token: _token}} = conn), do: conn
+
+  defp ensure_token(%Plug.Conn{private: %{plug_session_storage: storage_module}} = conn) do
+    conn
+    |> put_private(:theater_session_token, storage_module.new_token())
+    |> register_before_send(&set_session_cookie/1)
   end
 
   defp origin_allowed?(conn, uri) do
@@ -95,6 +116,10 @@ defmodule Multiplex.Plugs do
       ) do
     storage_module.update(token, session_diff)
     conn
+  end
+
+  def update_session(conn, session_diff) do
+    update_session(ensure_token(conn), session_diff)
   end
 
   @doc """
