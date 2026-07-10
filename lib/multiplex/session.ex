@@ -4,9 +4,9 @@ defmodule Multiplex.Session do
   """
 
   @doc """
-  see if the session associated with the token is worthy to set as a cookie
+  create a new token
   """
-  @callback is_worthy?(token :: binary) :: boolean
+  @callback new_token() :: binary
 
   @doc ~S"""
   for each of the {key, value} pair in the keyword list, update the session.

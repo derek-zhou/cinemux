@@ -124,7 +124,6 @@ defmodule Multiplex.Theater do
               assigns :: term,
               params :: map,
               session :: map,
-              seats :: integer,
               token :: binary
             ) ::
               {:ok, term} | {:error, term}
@@ -388,7 +387,7 @@ defmodule Multiplex.Theater do
         {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout}
 
       :error ->
-        case module.init_flashes(assigns, params, session, Enum.count(seats), token) do
+        case module.init_flashes(assigns, params, session, token) do
           {:ok, flashes} ->
             {seat, diff} = Seat.load_and_update_seat(Seat.init(flashes, locale), state)
             {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout}

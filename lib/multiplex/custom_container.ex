@@ -31,9 +31,9 @@ defmodule Multiplex.CustomContainer do
 
   def shadow_multi(target, styles, content, id, attrs) do
     content =
-      Enum.flat_map(content, fn
-        {^id, content} -> [content]
-        {id, content} -> [{:"backup-div", content, id: id}]
+      Enum.map(content, fn
+        {^id, content} -> content
+        {id, content} -> {:"backup-div", content, id: id}
       end)
 
     {:"shadow-div", styles, content, [{:target, target}, {:id, id} | attrs]}

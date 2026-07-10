@@ -8,7 +8,6 @@ defmodule Multiplex.Plugs do
   @session_key "roastidious_client_token"
   # current chrome/firefox upper limit
   @max_age 400 * 24 * 3600
-  @token_length 96
 
   defp forbidden(conn) do
     conn
@@ -32,10 +31,8 @@ defmodule Multiplex.Plugs do
       |> put_private(:plug_session_storage, storage_module)
     else
       _ ->
-        token = :crypto.strong_rand_bytes(@token_length)
-
         conn
-        |> put_private(:theater_session_token, token)
+        |> put_private(:theater_session_token, storage_module.new_token())
         |> put_private(:plug_session_fetch, :done)
         |> put_private(:plug_session, %{})
         |> put_private(:plug_session_storage, storage_module)
@@ -69,19 +66,8 @@ defmodule Multiplex.Plugs do
     end
   end
 
-  defp set_session_cookie(
-         %Plug.Conn{
-           private: %{
-             plug_session_storage: storage_module,
-             theater_session_token: token
-           }
-         } = conn
-       ) do
-    if storage_module.is_worthy?(token) do
-      put_resp_cookie(conn, @session_key, Base.encode64(token), max_age: @max_age)
-    else
-      conn
-    end
+  defp set_session_cookie(%Plug.Conn{private: %{theater_session_token: token}} = conn) do
+    put_resp_cookie(conn, @session_key, Base.encode64(token), max_age: @max_age)
   end
 
   defp origin_allowed?(conn, uri) do
