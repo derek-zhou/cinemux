@@ -69,10 +69,7 @@ defmodule Multiplex.Plugs do
         end
 
       _ ->
-        cond do
-          conn.method not in @unprotected -> conn
-          true -> put_private(conn, :theater_access_type, :load)
-        end
+        put_private(conn, :theater_access_type, :load)
     end
   end
 
