@@ -98,6 +98,8 @@ defmodule Multiplex.Controller do
     |> handle_update(conn)
   end
 
+  def call(conn, _module), do: handle_load({:error, :bad_request}, conn)
+
   def init(options) do
     # initialize options
     options
