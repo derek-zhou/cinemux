@@ -605,7 +605,7 @@ function poll_all() {
 document.addEventListener("visibilitychange", (e) => {
     if (!document.hidden) {
 	// polling was prabably stopped due to previous hide or other things
-	maybe_poll();
+	poll_all();
     }
 });
 

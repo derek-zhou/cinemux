@@ -129,16 +129,6 @@ defmodule Multiplex.Theater do
               {:ok, term} | {:error, term}
 
   @doc """
-  Invoked to regenerate a flash storage from the old one, must not fail
-  """
-  @callback reinit_flashes(
-              flashes :: term,
-              assigns :: term,
-              params :: map,
-              session :: map
-            ) :: {:ok, term}
-
-  @doc """
   return the module Scene
   """
   @callback kind() :: atom
@@ -390,24 +380,16 @@ defmodule Multiplex.Theater do
         %__MODULE__{module: module, assigns: assigns, seats: seats} = state
       ) do
     timeout = module.timeout(assigns)
+    seats |> Map.get(token) |> Seat.terminate()
 
-    case Map.fetch(seats, token) do
-      {:ok, seat} ->
-	flashes = module.reinit_flashes(assigns, seat.flashes, params, session)
-	seat = Seat.reinit(seat, flashes, locale)
+    case module.init_flashes(assigns, params, session, token) do
+      {:ok, flashes} ->
+        seat = Seat.init(flashes, locale)
         {seat, diff} = Seat.load_and_update_seat(seat, state)
         {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout}
 
-      :error ->
-        case module.init_flashes(assigns, params, session, token) do
-          {:ok, flashes} ->
-	    seat = Seat.init(flashes, locale)
-            {seat, diff} = Seat.load_and_update_seat(seat, state)
-            {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout}
-
-          error ->
-            {:reply, error, state, timeout}
-        end
+      error ->
+        {:reply, error, state, timeout}
     end
   end
 
