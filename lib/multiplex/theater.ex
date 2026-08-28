@@ -117,7 +117,7 @@ defmodule Multiplex.Theater do
               {new_flashes :: term, new_assigns :: term}
 
   @doc """
-  Invoked to generate a black flash storage from the theater assigns and the user session
+  Invoked to generate a blank flash storage from the theater assigns and the user session
   callback module can block unwanted user from entering
   """
   @callback init_flashes(
@@ -127,6 +127,16 @@ defmodule Multiplex.Theater do
               token :: binary
             ) ::
               {:ok, term} | {:error, term}
+
+  @doc """
+  Invoked to regenerate a flash storage from the old one, must not fail
+  """
+  @callback reinit_flashes(
+              flashes :: term,
+              assigns :: term,
+              params :: map,
+              session :: map
+            ) :: {:ok, term}
 
   @doc """
   return the module Scene
@@ -383,13 +393,16 @@ defmodule Multiplex.Theater do
 
     case Map.fetch(seats, token) do
       {:ok, seat} ->
+	flashes = module.reinit_flashes(assigns, seat.flashes, params, session)
+	seat = Seat.reinit(seat, flashes, locale)
         {seat, diff} = Seat.load_and_update_seat(seat, state)
         {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout}
 
       :error ->
         case module.init_flashes(assigns, params, session, token) do
           {:ok, flashes} ->
-            {seat, diff} = Seat.load_and_update_seat(Seat.init(flashes, locale), state)
+	    seat = Seat.init(flashes, locale)
+            {seat, diff} = Seat.load_and_update_seat(seat, state)
             {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout}
 
           error ->

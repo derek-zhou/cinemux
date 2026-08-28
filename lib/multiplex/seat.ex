@@ -41,6 +41,8 @@ defmodule Multiplex.Seat do
     %{seat | from: from, user_version: version}
   end
 
+  def reinit(seat, flashes, locale), do: %{seat | flashes: flashes, locale: locale}
+
   def init(flashes, locale), do: %__MODULE__{flashes: flashes, locale: locale}
 
   def exit(%__MODULE__{from: from} = seat, from), do: %{seat | from: nil}
