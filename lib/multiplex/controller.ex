@@ -41,7 +41,7 @@ defmodule Multiplex.Controller do
         module
       ) do
     module
-    |> load(path_info, token, session, params)
+    |> load(path_info, token, session, add_referer(conn, params))
     |> handle_load(conn)
   end
 
@@ -103,6 +103,13 @@ defmodule Multiplex.Controller do
   def init(options) do
     # initialize options
     options
+  end
+
+  defp add_referer(conn, params) do
+    case get_req_header(conn, "referer") do
+      [url | _] -> Map.put(params, "_referer", url)
+      _ -> params
+    end
   end
 
   defp content_type(conn) do
