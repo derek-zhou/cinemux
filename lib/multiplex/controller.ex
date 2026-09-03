@@ -174,7 +174,9 @@ defmodule Multiplex.Controller do
     |> send_resp(:bad_request, inspect(reason))
   end
 
-  defp handle_update(_, conn) do
+  defp handle_update(arg, conn) do
+    Logger.error("received unrecognized update: #{inspect(arg)}")
+
     conn
     |> put_resp_header("content-type", "text/plain")
     |> send_resp(:internal_server_error, "")
@@ -221,7 +223,9 @@ defmodule Multiplex.Controller do
     |> send_resp(:bad_request, inspect(reason))
   end
 
-  defp handle_load(_, conn) do
+  defp handle_load(arg, conn) do
+    Logger.error("received unrecognized load: #{inspect(arg)}")
+
     conn
     |> put_resp_header("content-type", "text/plain")
     |> send_resp(:internal_server_error, "")
