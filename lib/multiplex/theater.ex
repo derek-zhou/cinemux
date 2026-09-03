@@ -345,7 +345,7 @@ defmodule Multiplex.Theater do
 
     case Map.fetch(seats, token) do
       {:ok, seat} ->
-        case Seat.dispatch(seat, state, params) do
+        case module.dispatch(params, seat.flashes, assigns) do
           :ok ->
             if user_version do
               seat = Seat.update(seat, user_version, from)

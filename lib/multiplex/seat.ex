@@ -69,14 +69,6 @@ defmodule Multiplex.Seat do
     %{seat | flashes: flashes, version: version + 1}
   end
 
-  def dispatch(
-        %__MODULE__{flashes: flashes},
-        %Theater{module: module, assigns: assigns},
-        params
-      ) do
-    module.dispatch(params, flashes, assigns)
-  end
-
   def load_and_update_seat(seat, theater) do
     {history, map} = make_history(seat, theater)
     {%{seat | history: Enum.take(history, @kept_histories)}, map}
