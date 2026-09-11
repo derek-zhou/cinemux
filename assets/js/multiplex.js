@@ -554,26 +554,37 @@ function upload(href, file, elem) {
     c2s_promise_top = cb_request(c2s_promise_top, upload_request(href, file), elem);
 }
 
+function poll_request(source) {
+    return new Request(source.href, {
+	mode: "same-origin",
+	cache: "no-store",
+	headers: {"x-requested-with": "XMLHttpRequest", "x-theater-version": source.version},
+	credentials: "same-origin"
+    });
+}
 async function poll_one(source) {
+    var promise;
     if (source.in_progress)
 	return;
 
     source.in_progress = true;
-    while (user_input_dirty_count == 0) {
-	let request = new Request(source.href, {
-	    mode: "same-origin",
-	    cache: "no-store",
-	    headers: {"x-requested-with": "XMLHttpRequest", "x-theater-version": source.version},
-	    credentials: "same-origin"
-	});
+    promise = fetch(poll_request(source));
+
+    while (promise) {
 	try {
-	    let response = await fetch(request);
+	    let response = await promise;
 	    if (response.status == 200) {
-		let text = await response.text();
+		let text_promise = response.test();
+		source.version = response.headers.get("x-theater-version");
+		if (user_input_dirty_count == 0) {
+		    promise = fetch(poll_request(source));
+		} else {
+		    promise = null;
+		}
+		let text = await text_promise;
 		let template = document.createElement("template");
 		template.innerHTML = text;
 		add_content(template.content);
-		source.version = response.headers.get("x-theater-version");
 		repaint();
 	    } else if (response.status == 204) {
 		// no content could contain redirect
@@ -598,8 +609,10 @@ async function poll_one(source) {
 }
 
 function poll_all() {
-    for (const source of polling_sources)
-	poll_one(source);
+    if (user_input_dirty_count == 0) {
+	for (const source of polling_sources)
+	    poll_one(source);
+    }
 }
 
 document.addEventListener("visibilitychange", (e) => {
