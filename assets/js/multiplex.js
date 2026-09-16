@@ -574,7 +574,7 @@ async function poll_one(source) {
 	try {
 	    let response = await promise;
 	    if (response.status == 200) {
-		let text_promise = response.test();
+		let text_promise = response.text();
 		source.version = response.headers.get("x-theater-version");
 		if (user_input_dirty_count == 0) {
 		    promise = fetch(poll_request(source));
