@@ -51,13 +51,12 @@ defmodule Multiplex.Controller do
             theater_session_token: token,
             theater_access_type: :updating
           },
-          path_info: path_info,
-          params: params
+          path_info: path_info
         } = conn,
         module
       ) do
     module
-    |> module.kind().dispatch(path_info, token, params, get_theater_version(conn))
+    |> module.kind().dispatch(path_info, token, get_theater_version(conn))
     |> handle_update(conn)
   end
 

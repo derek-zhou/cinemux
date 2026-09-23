@@ -70,14 +70,30 @@ defmodule Multiplex.Seat do
   end
 
   def load_and_update_seat(seat, theater) do
-    {history, map} = make_history(seat, theater)
-    {%{seat | history: Enum.take(history, @kept_histories)}, map}
+    case make_history(seat, theater) do
+      {:error, reason} ->
+        {:error, reason}
+
+      {:redirect, url} ->
+        {:redirect, url}
+
+      {history, map} ->
+        {%{seat | history: Enum.take(history, @kept_histories)}, map}
+    end
   end
 
   def diff_and_update_seat(seat, theater) do
-    {history, _map} = make_history(seat, theater)
-    diff = diff_history(history, seat.user_version)
-    {%{seat | from: nil, history: Enum.take(history, @kept_histories)}, diff}
+    case make_history(seat, theater) do
+      {:error, reason} ->
+        {:error, reason}
+
+      {:redirect, url} ->
+        {:redirect, url}
+
+      {history, _map} ->
+        diff = diff_history(history, seat.user_version)
+        {%{seat | from: nil, history: Enum.take(history, @kept_histories)}, diff}
+    end
   end
 
   defp make_history(
@@ -86,13 +102,15 @@ defmodule Multiplex.Seat do
        ) do
     assigns = build_assigns(theater, seat)
 
-    map =
-      locale
-      |> Gettext.with_locale(fn -> module.render(assigns) end)
-      |> add_theater_link(theater)
+    case Gettext.with_locale(locale, fn -> module.render(assigns) end) do
+      map when is_map(map) ->
+        map = add_theater_link(map, theater)
+        history = push_history(history, {theater.version, seat.version}, Html.make_patch(map))
+        {history, map}
 
-    history = push_history(history, {theater.version, seat.version}, Html.make_patch(map))
-    {history, map}
+      ret ->
+        ret
+    end
   end
 
   defp build_assigns(

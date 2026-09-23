@@ -103,5 +103,5 @@ defmodule Multiplex.Scene do
   @doc """
   scene does not support dispatching, use post instead
   """
-  def dispatch(_, _, _, _, _), do: {:error, :not_acceptable}
+  def dispatch(_, _, _, _), do: {:error, :not_acceptable}
 end
