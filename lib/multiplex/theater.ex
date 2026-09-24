@@ -60,10 +60,16 @@ defmodule Multiplex.Theater do
   @callback cleanup(assigns :: term) :: :terminate | :hibernate
 
   @doc """
-  render the specific theater with assigns, return a map of HTML ast, or error or redirect
+  render the specific theater with assigns, return :ok for rendering, or error or redirect
   error or redirect will delete he seat
   """
-  @callback render(assigns :: map) :: map | {:error, term} | {:redirect, String.t()}
+  @callback pre_render(flashes :: term, assigns :: term) ::
+              :ok | {:error, term} | {:redirect, String.t()}
+
+  @doc """
+  render the specific theater with assigns, return a map of HTML ast
+  """
+  @callback render(assigns :: map) :: map
 
   @doc """
   Invoked to handle exit messages.
@@ -342,20 +348,11 @@ defmodule Multiplex.Theater do
 
           case Seat.valid_from(seat, state.version) do
             nil ->
-              {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout}
+              {:noreply, %{state | seats: update_map(seats, token, seat)}, timeout}
 
             _ ->
-              case Seat.diff_and_update_seat(seat, state) do
-                {:error, reason} ->
-                  {:reply, {:error, reason}, %{state | seats: Map.delete(seats, token)}, timeout}
-
-                {:redirect, url} ->
-                  {:reply, {:redirect, url}, %{state | seats: Map.delete(seats, token)}, timeout}
-
-                {seat, diff} ->
-                  {:reply, {:ok, diff, state.version, seat.version},
-                   %{state | seats: Map.put(seats, token, seat)}, timeout}
-              end
+              {seat, ret} = Seat.diff_and_update_seat(seat, state)
+              {:reply, ret, %{state | seats: update_map(seats, token, seat)}, timeout}
           end
         else
           {:reply, :ok, state, timeout}
@@ -378,17 +375,8 @@ defmodule Multiplex.Theater do
     case module.init_flashes(assigns, params, session, token) do
       {:ok, flashes} ->
         seat = Seat.init(flashes, locale)
-
-        case Seat.load_and_update_seat(seat, state) do
-          {:error, reason} ->
-            {:reply, {:error, reason}, state, timeout}
-
-          {:redirect, url} ->
-            {:reply, {:redirect, url}, state, timeout}
-
-          {seat, diff} ->
-            {:reply, {:ok, diff}, %{state | seats: Map.put(seats, token, seat)}, timeout}
-        end
+        {seat, ret} = Seat.load_and_update_seat(seat, state)
+        {:reply, ret, %{state | seats: update_map(seats, token, seat)}, timeout}
 
       error ->
         {:reply, error, state, timeout}
@@ -406,7 +394,7 @@ defmodule Multiplex.Theater do
         seat = Seat.flash(seat, flashes)
         state = assign(state, assigns)
         timeout = module.timeout(assigns)
-        {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout}
+        {:noreply, %{state | seats: update_map(seats, token, seat)}, timeout}
 
       :error ->
         Logger.error("Missing seat in theater #{inspect(module)}")
@@ -425,7 +413,7 @@ defmodule Multiplex.Theater do
         seat = Seat.flash(seat, flashes)
         state = assign(state, assigns)
         timeout = module.timeout(assigns)
-        {:noreply, %{state | seats: Map.put(seats, token, seat)}, timeout}
+        {:noreply, %{state | seats: update_map(seats, token, seat)}, timeout}
 
       :error ->
         Logger.error("Missing seat in theater #{inspect(module)}")
@@ -474,8 +462,7 @@ defmodule Multiplex.Theater do
     Enum.reduce_while(seats, state, fn {token, seat}, state ->
       case show_and_update_seat(seat, state) do
         false -> {:cont, state}
-        nil -> {:halt, %{state | seats: Map.delete(seats, token), show_pending?: true}}
-        seat -> {:halt, %{state | seats: Map.put(seats, token, seat), show_pending?: true}}
+        seat -> {:halt, %{state | seats: update_map(seats, token, seat), show_pending?: true}}
       end
     end)
   end
@@ -486,19 +473,12 @@ defmodule Multiplex.Theater do
         false
 
       from ->
-        case Seat.diff_and_update_seat(seat, theater) do
-          {:error, reason} ->
-            GenServer.reply(from, {:error, reason})
-            nil
-
-          {:redirect, url} ->
-            GenServer.reply(from, {:redirect, url})
-            nil
-
-          {seat, diff} ->
-            GenServer.reply(from, {:ok, diff, theater.version, seat.version})
-            seat
-        end
+        {seat, ret} = Seat.diff_and_update_seat(seat, theater)
+        GenServer.reply(from, ret)
+        seat
     end
   end
+
+  defp update_map(map, key, nil), do: Map.delete(map, key)
+  defp update_map(map, key, value), do: Map.put(map, key, value)
 end

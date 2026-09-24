@@ -70,29 +70,25 @@ defmodule Multiplex.Seat do
   end
 
   def load_and_update_seat(seat, theater) do
-    case make_history(seat, theater) do
-      {:error, reason} ->
-        {:error, reason}
-
-      {:redirect, url} ->
-        {:redirect, url}
-
-      {history, map} ->
-        {%{seat | history: Enum.take(history, @kept_histories)}, map}
-    end
+    {history, map} = make_history(seat, theater)
+    {%{seat | history: Enum.take(history, @kept_histories)}, {:ok, map}}
   end
 
-  def diff_and_update_seat(seat, theater) do
-    case make_history(seat, theater) do
+  def diff_and_update_seat(
+        %__MODULE__{flashes: flashes, version: sv, user_version: uv} = seat,
+        %Theater{module: module, assigns: assigns, version: tv} = theater
+      ) do
+    case module.pre_render(flashes, assigns) do
+      :ok ->
+        {history, _map} = make_history(seat, theater)
+        diff = diff_history(history, uv)
+        {%{seat | from: nil, history: Enum.take(history, @kept_histories)}, {:ok, diff, tv, sv}}
+
       {:error, reason} ->
-        {:error, reason}
+        {nil, {:error, reason}}
 
       {:redirect, url} ->
-        {:redirect, url}
-
-      {history, _map} ->
-        diff = diff_history(history, seat.user_version)
-        {%{seat | from: nil, history: Enum.take(history, @kept_histories)}, diff}
+        {nil, {:redirect, url}}
     end
   end
 
@@ -102,15 +98,13 @@ defmodule Multiplex.Seat do
        ) do
     assigns = build_assigns(theater, seat)
 
-    case Gettext.with_locale(locale, fn -> module.render(assigns) end) do
-      map when is_map(map) ->
-        map = add_theater_link(map, theater)
-        history = push_history(history, {theater.version, seat.version}, Html.make_patch(map))
-        {history, map}
+    map =
+      locale
+      |> Gettext.with_locale(fn -> module.render(assigns) end)
+      |> add_theater_link(theater)
 
-      ret ->
-        ret
-    end
+    history = push_history(history, {theater.version, seat.version}, Html.make_patch(map))
+    {history, map}
   end
 
   defp build_assigns(
