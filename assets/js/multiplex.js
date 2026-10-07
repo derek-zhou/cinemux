@@ -104,7 +104,6 @@ function force_repaint() {
     let fragment = dom_fragments.get("_");
     let junk;
     repaint_dirty = false;
-    user_input_dirty_count = 0;
     while (junk = document.body.firstChild)
 	junk.remove();
     document.body.appendChild(fragment.cloneNode(true));
@@ -129,12 +128,8 @@ function perform_actions(e) {
 	}
     }
     // since this is a user action, presumably user will want to see result and discard inputs
-    let focused = document.activeElement;
-    if (focused && focused != document.body)
-	focused.blur();
     user_input_dirty_count = 0;
     repaint();
-    poll_all();
 }
 
 function highlight(elem) {
@@ -288,8 +283,6 @@ class CustomInput extends HTMLElement {
 	    // we reset counter at user action, so need to protect race cond that cause negative
 	    if (elem.value == this.initial_value && user_input_dirty_count > 0) {
 		user_input_dirty_count --;
-		repaint();
-		poll_all();
 	    }
 	    break;
 	}
@@ -471,7 +464,6 @@ async function cb_request(prev, request, elem) {
 	add_content(template.content);
 	// will destroy body, se we don't care aabout progress bar and disable element
 	repaint();
-	poll_all();
 	return;
     } else if (response.status == 204) {
 	// no content could contain redirect
@@ -570,17 +562,13 @@ async function poll_one(source) {
     source.in_progress = true;
     promise = fetch(poll_request(source));
 
-    while (promise) {
+    while (true) {
 	try {
 	    let response = await promise;
 	    if (response.status == 200) {
 		let text_promise = response.text();
 		source.version = response.headers.get("x-theater-version");
-		if (user_input_dirty_count == 0) {
-		    promise = fetch(poll_request(source));
-		} else {
-		    promise = null;
-		}
+		promise = fetch(poll_request(source));
 		let text = await text_promise;
 		let template = document.createElement("template");
 		template.innerHTML = text;
@@ -609,10 +597,8 @@ async function poll_one(source) {
 }
 
 function poll_all() {
-    if (user_input_dirty_count == 0) {
-	for (const source of polling_sources)
+    for (const source of polling_sources)
 	    poll_one(source);
-    }
 }
 
 document.addEventListener("visibilitychange", (e) => {
