@@ -5,7 +5,6 @@ defmodule Multiplex.Plugs do
   import Plug.Conn
 
   @unprotected ~w(HEAD GET OPTIONS)
-  @session_key "roastidious_client_token"
   # current chrome/firefox upper limit
   @max_age 400 * 24 * 3600
 
@@ -20,8 +19,9 @@ defmodule Multiplex.Plugs do
   """
   def make_session(conn, opts) do
     storage_module = Keyword.get(opts, :session_storage)
+    session_cookie_key = storage_module.session_cookie_key()
 
-    case Map.fetch(conn.cookies, @session_key) do
+    case Map.fetch(conn.cookies, session_cookie_key) do
       {:ok, session_key} ->
         case Base.decode64(session_key) do
           {:ok, token} ->
@@ -73,8 +73,16 @@ defmodule Multiplex.Plugs do
     end
   end
 
-  defp set_session_cookie(%Plug.Conn{private: %{theater_session_token: token}} = conn) do
-    put_resp_cookie(conn, @session_key, Base.encode64(token), max_age: @max_age)
+  defp set_session_cookie(
+         %Plug.Conn{
+           private: %{
+             theater_session_token: token,
+             plug_session_storage: storage_module
+           }
+         } = conn
+       ) do
+    session_cookie_key = storage_module.session_cookie_key()
+    put_resp_cookie(conn, session_cookie_key, Base.encode64(token), max_age: @max_age)
   end
 
   defp origin_allowed?(conn, uri) do

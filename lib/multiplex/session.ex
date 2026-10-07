@@ -4,6 +4,11 @@ defmodule Multiplex.Session do
   """
 
   @doc """
+  the cookie key for session token
+  """
+  @callback session_cookie_key() :: binary
+
+  @doc """
   create a new token
   """
   @callback new_token() :: binary
