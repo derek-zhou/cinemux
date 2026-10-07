@@ -171,4 +171,50 @@ defmodule Multiplex.Plugs do
       end
     end
   end
+
+  def get_theater_version(conn) do
+    with [str | _] <- get_req_header(conn, "x-theater-version"),
+         [major, minor] <- String.split(str, "."),
+         {major, ""} <- Integer.parse(major),
+         {minor, ""} <- Integer.parse(minor) do
+      {major, minor}
+    else
+      _ -> nil
+    end
+  end
+
+  def current_path(%Plug.Conn{request_path: path, query_string: nil}), do: path
+  def current_path(%Plug.Conn{request_path: path, query_string: ""}), do: path
+  def current_path(%Plug.Conn{request_path: path, query_string: query}), do: "#{path}?#{query}"
+
+  def add_referer(conn, params) do
+    case get_req_header(conn, "referer") do
+      [url | _] -> Map.put(params, "_referer", url)
+      _ -> params
+    end
+  end
+
+  defp content_type(conn) do
+    with [ct] <- get_req_header(conn, "content-type"),
+         {:ok, type, subtype, _} <- Plug.Conn.Utils.content_type(ct) do
+      {type, subtype}
+    else
+      _ -> {"application", "octet-stream"}
+    end
+  end
+
+  defp file_name(conn) do
+    with [name] <- get_req_header(conn, "x-upload-file-name"),
+         {:ok, name} <- Base.decode64(name) do
+      name
+    else
+      _ -> "default.bin"
+    end
+  end
+
+  def get_upload_attrs(conn) do
+    {type, subtype} = content_type(conn)
+    filename = file_name(conn)
+    %{type: type, subtype: subtype, filename: filename}
+  end
 end

@@ -13,7 +13,7 @@ defmodule Multiplex.Scene do
   {:redirect, url} for an redirect
   {:error, reason} for an error
   """
-  @callback handle_load(params :: map, path_info :: list, token :: binary, session :: map) ::
+  @callback handle_load(arg :: term, params :: map, token :: binary, session :: map) ::
               {:ok, map} | {:redirect, String.t()} | {:error, term}
 
   @doc """
@@ -23,7 +23,7 @@ defmodule Multiplex.Scene do
   {:redirect, url} for an redirect
   {:error, reason}
   """
-  @callback handle_post(params :: map, path_info :: list, token :: binary, session :: map) ::
+  @callback handle_post(arg :: term, params :: map, token :: binary, session :: map) ::
               {:ok, map} | {:redirect, String.t()} | {:error, term}
 
   @doc """
@@ -33,9 +33,9 @@ defmodule Multiplex.Scene do
   {:error, reason}
   """
   @callback handle_upload(
+              arg :: term,
               data :: binary,
               attrs :: map,
-              path_info :: list,
               token :: binary,
               session :: map
             ) ::
@@ -48,14 +48,125 @@ defmodule Multiplex.Scene do
   @callback render(assigns :: map) :: term | map
 
   @doc """
-  return the module Scene
-  """
-  @callback kind() :: atom
-
-  @doc """
   return the previous layer module, or nil
   """
   @callback previous() :: atom
+
+  defmacro __using__(_) do
+    quote do
+      alias Multiplex.Scene
+      import Plug.Conn
+      @behaviour Plug
+      @behaviour Scene
+
+      @impl Plug
+      def init(opts), do: opts
+
+      @impl Plug
+      def call(
+            %Plug.Conn{
+              private: %{
+                theater_session_token: token,
+                theater_access_type: :load,
+                plug_session: session
+              },
+              path_info: path_info,
+              params: params
+            } = conn,
+            arg
+          ) do
+        params = Multiplex.Plugs.add_referer(conn, params)
+
+        arg
+        |> recursive_load(path_info, token, session, params)
+        |> Multiplex.Controller.handle_load(conn)
+      end
+
+      @impl Plug
+      def call(
+            %Plug.Conn{
+              private: %{
+                theater_session_token: token,
+                theater_access_type: :action,
+                plug_session: session
+              },
+              body_params: %Plug.Conn.Unfetched{}
+            } = conn,
+            arg
+          ) do
+        {:ok, body, conn} = read_body(conn)
+        attrs = Multiplex.Plugs.get_upload_attrs(conn)
+
+        __MODULE__
+        |> Scene.upload(arg, token, session, body, attrs)
+        |> Multiplex.Controller.handle_update(conn)
+      end
+
+      @impl Plug
+      def call(
+            %Plug.Conn{
+              private: %{
+                theater_session_token: token,
+                theater_access_type: :action,
+                plug_session: session
+              },
+              params: params
+            } = conn,
+            arg
+          ) do
+        __MODULE__
+        |> Scene.post(arg, token, session, params)
+        |> Multiplex.Controller.handle_update(conn)
+      end
+
+      @impl Plug
+      def call(conn, _arg), do: Multiplex.Controller.handle_load({:error, :bad_request}, conn)
+
+      @impl Scene
+      def previous(), do: nil
+
+      @impl Scene
+      def handle_load(_arg, _params, _token, _session), do: {:ok, nil}
+
+      @impl Scene
+      def handle_upload(_arg, _data, _attrs, _token, _session) do
+        {:error, "Uploading not supported"}
+      end
+
+      @impl Scene
+      def handle_post(_arg, _params, _token, _session) do
+        {:error, "Posting not supported"}
+      end
+
+      defoverridable Scene
+
+      def recursive_load(arg, path_info, token, session, params) do
+        Scene.recursive_load(__MODULE__, arg, path_info, token, session, params)
+      end
+    end
+  end
+
+  @doc """
+  return the previous layer of this scene
+  """
+  def recursive_load(module, arg, path_info, token, session, params) do
+    case module.previous() do
+      nil ->
+        load(module, arg, token, session, params)
+
+      prev ->
+        case prev.recursive_load(arg, path_info, token, session, params) do
+          {:ok, ast} ->
+            case load(module, arg, token, session, params) do
+              {:ok, map} -> {:ok, Html.patch_ast(ast, map)}
+              ret -> ret
+            end
+
+          ret ->
+            ret
+        end
+    end
+  end
 
   @doc """
   initial page load of the scene
@@ -64,8 +175,8 @@ defmodule Multiplex.Scene do
   {:redirect, url} for a redirect to another url
   {:error, reason} for an error
   """
-  def load(module, path_info, token, session, params) do
-    case module.handle_load(params, path_info, token, session) do
+  def load(module, arg, token, session, params) do
+    case module.handle_load(arg, params, token, session) do
       {:ok, data} -> {:ok, module.render(data)}
       ret -> ret
     end
@@ -79,8 +190,8 @@ defmodule Multiplex.Scene do
   {:redirect, url} for a redirect to another url
   {:error, reason} for an error
   """
-  def upload(module, path_info, token, session, body, attrs) do
-    case module.handle_upload(body, attrs, path_info, token, session) do
+  def upload(module, arg, token, session, body, attrs) do
+    case module.handle_upload(arg, body, attrs, token, session) do
       {:ok, data} -> {:ok, Html.make_patch(module.render(data))}
       error -> error
     end
@@ -93,15 +204,10 @@ defmodule Multiplex.Scene do
   {:redirect, url} for a redirect to another url
   {:error, reason} for an error
   """
-  def post(module, path_info, token, session, params) do
-    case module.handle_post(params, path_info, token, session) do
+  def post(module, arg, token, session, params) do
+    case module.handle_post(arg, params, token, session) do
       {:ok, data} -> {:ok, Html.make_patch(module.render(data))}
       error -> error
     end
   end
-
-  @doc """
-  scene does not support dispatching, use post instead
-  """
-  def dispatch(_, _, _, _), do: {:error, :not_acceptable}
 end
