@@ -3,6 +3,7 @@ defmodule Multiplex.Plugs do
   collections of plugs to be used in router and elsewhere
   """
   import Plug.Conn
+  alias Multiplex.{Theater, Controller}
 
   @unprotected ~w(HEAD GET OPTIONS)
   # current chrome/firefox upper limit
@@ -12,6 +13,109 @@ defmodule Multiplex.Plugs do
     conn
     |> send_resp(:forbidden, "Forbidden")
     |> halt()
+  end
+
+  @doc """
+  dispatch to the theater if there is one
+  """
+  def theater_dispatch(
+        %Plug.Conn{
+          private: %{theater_access_type: :load},
+          params: params,
+          path_info: path_info
+        } = conn,
+        opts
+      ) do
+    registry = Keyword.get(opts, :registry)
+    path = path_info |> Enum.map(&["/", &1]) |> Enum.join()
+    params = add_referer(conn, params)
+    conn = %{conn | params: add_referer(conn, params)}
+
+    # load is defered to later stage of the plug pipeline
+    case Registry.lookup(registry, path) do
+      [{pid, _}] -> put_private(conn, :theater_pid, pid)
+      _ -> conn
+    end
+  end
+
+  def theater_dispatch(
+        %Plug.Conn{
+          private: %{
+            theater_session_token: token,
+            theater_access_type: :updating
+          },
+          path_info: path_info
+        } = conn,
+        opts
+      ) do
+    registry = Keyword.get(opts, :registry)
+    path = path_info |> Enum.map(&["/", &1]) |> Enum.join()
+
+    case Registry.lookup(registry, path) do
+      [{pid, _}] ->
+        pid
+        |> Theater.perform_update(token, get_theater_version(conn))
+        |> Controller.handle_update(conn)
+        |> halt()
+
+      _ ->
+        conn
+    end
+  end
+
+  def theater_dispatch(
+        %Plug.Conn{
+          private: %{
+            theater_session_token: token,
+            theater_access_type: :action
+          },
+          body_params: %Plug.Conn.Unfetched{},
+          path_info: path_info
+        } = conn,
+        opts
+      ) do
+    registry = Keyword.get(opts, :registry)
+    path = path_info |> Enum.map(&["/", &1]) |> Enum.join()
+
+    case Registry.lookup(registry, path) do
+      [{pid, _}] ->
+        {:ok, body, conn} = read_body(conn)
+        attrs = get_upload_attrs(conn)
+
+        pid
+        |> Theater.perform_upload(token, body, attrs)
+        |> Controller.handle_update(conn)
+        |> halt()
+
+      _ ->
+        conn
+    end
+  end
+
+  def theater_dispatch(
+        %Plug.Conn{
+          private: %{
+            theater_session_token: token,
+            theater_access_type: :action
+          },
+          params: params,
+          path_info: path_info
+        } = conn,
+        opts
+      ) do
+    registry = Keyword.get(opts, :registry)
+    path = path_info |> Enum.map(&["/", &1]) |> Enum.join()
+
+    case Registry.lookup(registry, path) do
+      [{pid, _}] ->
+        pid
+        |> Theater.perform_post(token, params)
+        |> Controller.handle_update(conn)
+        |> halt()
+
+      _ ->
+        conn
+    end
   end
 
   @doc """
@@ -172,7 +276,7 @@ defmodule Multiplex.Plugs do
     end
   end
 
-  def get_theater_version(conn) do
+  defp get_theater_version(conn) do
     with [str | _] <- get_req_header(conn, "x-theater-version"),
          [major, minor] <- String.split(str, "."),
          {major, ""} <- Integer.parse(major),
@@ -183,11 +287,7 @@ defmodule Multiplex.Plugs do
     end
   end
 
-  def current_path(%Plug.Conn{request_path: path, query_string: nil}), do: path
-  def current_path(%Plug.Conn{request_path: path, query_string: ""}), do: path
-  def current_path(%Plug.Conn{request_path: path, query_string: query}), do: "#{path}?#{query}"
-
-  def add_referer(conn, params) do
+  defp add_referer(conn, params) do
     case get_req_header(conn, "referer") do
       [url | _] -> Map.put(params, "_referer", url)
       _ -> params
@@ -212,7 +312,7 @@ defmodule Multiplex.Plugs do
     end
   end
 
-  def get_upload_attrs(conn) do
+  defp get_upload_attrs(conn) do
     {type, subtype} = content_type(conn)
     filename = file_name(conn)
     %{type: type, subtype: subtype, filename: filename}

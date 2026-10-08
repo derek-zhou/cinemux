@@ -9,7 +9,7 @@ var should_extract_template = true;
 var c2s_promise_top = null;
 
 // for polling
-var polling_sources = [];
+var polling_source = null;
 
 function add_content(content) {
     // content is a bunch of templates
@@ -29,15 +29,15 @@ function initial_paint() {
     dom_fragments.set("_", frag);
     // extract is one time only
     should_extract_template = false;
-    let links = document.head.querySelectorAll('link[rel="theater"]');
-    for (const link of links) {
-	polling_sources.push({
+    let link = document.head.querySelector('link[rel="theater"]');
+    if (link) {
+	polling_source = {
 	    href: link.getAttribute("href"),
 	    version: "0.0",
 	    in_progress: false
-	})
+	};
+	poll(polling_source);
     }
-    poll_all();
 }
 
 function extract_template(elem) {
@@ -470,11 +470,9 @@ async function cb_request(prev, request, elem) {
 	let loc = response.headers.get("x-redirect-location");
 	if (loc)
 	    location = loc;
-    } else if (response.status == 410) {
-	// theater backend is gone, reload to reboot
+    } else {
+	// either theater backend is gone or there is some network issue, reload to reboot
 	location.reload();
-    } else if (response.status >= 400) {
-	console.error("Custom request failed");
     }
     progressBar.remove();
     elem.removeAttribute("disabled", "");
@@ -554,7 +552,7 @@ function poll_request(source) {
 	credentials: "same-origin"
     });
 }
-async function poll_one(source) {
+async function poll(source) {
     var promise;
     if (source.in_progress)
 	return;
@@ -596,15 +594,11 @@ async function poll_one(source) {
     source.in_progress = false;
 }
 
-function poll_all() {
-    for (const source of polling_sources)
-	    poll_one(source);
-}
-
 document.addEventListener("visibilitychange", (e) => {
     if (!document.hidden) {
 	// polling was prabably stopped due to previous hide or other things
-	poll_all();
+	if (polling_source)
+	    poll(polling_source);
     }
 });
 

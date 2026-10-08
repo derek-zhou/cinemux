@@ -6,7 +6,7 @@ defmodule Multiplex.Theater do
   # make polling timeout somewhat smaller than running timeout to keep theater running
   @polling_timeout 540_000
 
-  alias Multiplex.{Seat, Theater, Html}
+  alias Multiplex.{Seat, Theater, Html, Scene}
 
   require Logger
   use GenServer, restart: :transient
@@ -131,16 +131,6 @@ defmodule Multiplex.Theater do
   """
   @callback previous() :: atom
 
-  @doc """
-  return the supervisor to be used
-  """
-  @callback supervisor() :: atom
-
-  @doc """
-  return the registry to be used
-  """
-  @callback registry() :: atom
-
   @optional_callbacks handle_continue: 1
 
   defmacro __using__(_) do
@@ -159,17 +149,15 @@ defmodule Multiplex.Theater do
               private: %{
                 theater_session_token: token,
                 theater_access_type: :load,
-                plug_session: session
+                plug_session: session,
+                theater_pid: pid
               },
-              path_info: path_info,
               params: params
             } = conn,
-            arg
+            _arg
           ) do
-        params = Multiplex.Plugs.add_referer(conn, params)
-
-        arg
-        |> recursive_load(path_info, token, session, params)
+        __MODULE__
+        |> Theater.reuse_load(pid, token, session, params)
         |> Multiplex.Controller.handle_load(conn)
       end
 
@@ -178,45 +166,8 @@ defmodule Multiplex.Theater do
             %Plug.Conn{
               private: %{
                 theater_session_token: token,
-                theater_access_type: :updating
-              },
-              path_info: path_info
-            } = conn,
-            _arg
-          ) do
-        version = Multiplex.Plugs.get_theater_version(conn)
-
-        __MODULE__
-        |> Theater.dispatch(path_info, token, version)
-        |> Multiplex.Controller.handle_update(conn)
-      end
-
-      @impl Plug
-      def call(
-            %Plug.Conn{
-              private: %{
-                theater_session_token: token,
-                theater_access_type: :action
-              },
-              path_info: path_info,
-              body_params: %Plug.Conn.Unfetched{}
-            } = conn,
-            _arg
-          ) do
-        {:ok, body, conn} = read_body(conn)
-        attrs = Multiplex.Plugs.get_upload_attrs(conn)
-
-        __MODULE__
-        |> Theater.upload(path_info, token, body, attrs)
-        |> Multiplex.Controller.handle_update(conn)
-      end
-
-      @impl Plug
-      def call(
-            %Plug.Conn{
-              private: %{
-                theater_session_token: token,
-                theater_access_type: :action
+                theater_access_type: :load,
+                plug_session: session
               },
               path_info: path_info,
               params: params
@@ -224,15 +175,12 @@ defmodule Multiplex.Theater do
             _arg
           ) do
         __MODULE__
-        |> Theater.post(path_info, token, params)
-        |> Multiplex.Controller.handle_update(conn)
+        |> Theater.fresh_load(path_info, token, session, params)
+        |> Multiplex.Controller.handle_load(conn)
       end
 
       @impl Plug
       def call(conn, _arg), do: Multiplex.Controller.handle_load({:error, :bad_request}, conn)
-
-      @impl Theater
-      def previous(), do: nil
 
       @impl Theater
       def cleanup(_assigns), do: :terminate
@@ -262,53 +210,95 @@ defmodule Multiplex.Theater do
       def pre_render(_flashes, _assigns), do: :ok
 
       @impl Theater
-      def render(_assigns), do: raise("render of the dummy theater should not be invoked")
-
-      @impl Theater
-      def init_assigns(_arg), do: raise("the dummy theater shpuld not be initialized")
-
-      @impl Theater
       def timeout(_assigns), do: Theater.default_timeout()
 
       defoverridable Theater
-
-      def recursive_load(arg, path_info, token, session, params) do
-        Theater.recursive_load(__MODULE__, arg, path_info, token, session, params)
-      end
     end
   end
 
   def default_timeout(), do: 1_200_000
 
   @doc """
-  recursively load all layers of this theater
+  do the update for this theater
   """
-  def recursive_load(module, arg, path_info, token, session, params) do
-    case module.previous() do
-      nil ->
-        load(module, path_info, token, session, params)
+  def perform_update(pid, token, version) do
+    try do
+      GenServer.call(pid, {:dispatch, token, version}, @polling_timeout)
+    catch
+      :exit, {:timeout, _} -> {:error, :no_content}
+      :exit, {:noproc, _} -> {:error, :gone}
+      _kind, _value -> {:error, :internal_server_error}
+    end
+  end
 
-      prev ->
-        case prev.recursive_load(arg, path_info, token, session, params) do
-          {:ok, ast} ->
-            case load(module, path_info, token, session, params) do
+  @doc """
+  do the post for this theater
+  """
+  def perform_post(pid, token, params) do
+    GenServer.cast(pid, {:post, token, params})
+  end
+
+  @doc """
+  do the post for this theater
+  """
+  def perform_upload(pid, token, body, attrs) do
+    GenServer.cast(pid, {:upload, token, body, attrs})
+  end
+
+  @doc """
+  freshly load the theater, including all layers of scenes underneath
+  """
+  def fresh_load(module, path_info, token, session, params) do
+    case Scene.recursive_load(module.previous(), nil, token, session, params) do
+      {:ok, ast} ->
+        case module.start(path_info, session, token) do
+          {:ok, pid} ->
+            case load(pid, token, session, params) do
               {:ok, map} -> {:ok, Html.patch_ast(ast, map)}
               ret -> ret
             end
 
-          ret ->
-            ret
+          error ->
+            error
         end
+
+      ret ->
+        ret
+    end
+  end
+
+  @doc """
+  reuse the existinf pid load the theater, including all layers of scenes underneath
+  """
+  def reuse_load(module, pid, token, session, params) do
+    case Scene.recursive_load(module.previous(), nil, token, session, params) do
+      {:ok, ast} ->
+        case load(pid, token, session, params) do
+          {:ok, map} -> {:ok, Html.patch_ast(ast, map)}
+          ret -> ret
+        end
+
+      ret ->
+        ret
+    end
+  end
+
+  defp load(pid, token, session, params) do
+    try do
+      GenServer.call(pid, {:load, token, session, params, Gettext.get_locale()})
+    catch
+      :exit, {:noproc, _} -> {:error, :gone}
+      _kind, _value -> {:error, :internal_server_error}
     end
   end
 
   @doc """
   start the theater
   """
-  def start(module, path, arg) do
+  def start(module, path, arg, supervisor, registry) do
     case DynamicSupervisor.start_child(
-           module.supervisor(),
-           {__MODULE__, [module: module, path: path, arg: arg]}
+           supervisor,
+           {__MODULE__, [module: module, path: path, arg: arg, registry: registry]}
          ) do
       {:ok, pid} -> {:ok, pid}
       :ignore -> {:error, "Ignored"}
@@ -326,96 +316,9 @@ defmodule Multiplex.Theater do
   end
 
   def start_link(args) do
-    module = args[:module]
     path = args[:path]
-    GenServer.start_link(__MODULE__, args, name: {:via, Registry, {module.registry(), path}})
-  end
-
-  @doc """
-  initial page load of the theater
-  """
-  def load(module, path_info, token, session, params) do
-    case join(module, path_info, session, token) do
-      {:ok, pid} ->
-        try do
-          GenServer.call(pid, {:load, token, session, params, Gettext.get_locale()})
-        catch
-          :exit, {:noproc, _} -> {:error, :gone}
-          _kind, _value -> {:error, :internal_server_error}
-        end
-
-      error ->
-        error
-    end
-  end
-
-  @doc """
-  polling of the theater
-  """
-  def dispatch(module, path_info, token, version) do
-    case rejoin(module, path_info) do
-      {:ok, pid} ->
-        try do
-          GenServer.call(pid, {:dispatch, token, version}, @polling_timeout)
-        catch
-          :exit, {:timeout, _} -> {:error, :no_content}
-          :exit, {:noproc, _} -> {:error, :gone}
-          _kind, _value -> {:error, :internal_server_error}
-        end
-
-      error ->
-        error
-    end
-  end
-
-  @doc """
-  upload of opaque data to the theater
-  """
-  def upload(module, path_info, token, body, attrs) do
-    case rejoin(module, path_info) do
-      {:ok, pid} ->
-        GenServer.cast(pid, {:upload, token, body, attrs})
-
-      error ->
-        error
-    end
-  end
-
-  @doc """
-  form post to the theater
-  """
-  def post(module, path_info, token, params) do
-    case rejoin(module, path_info) do
-      {:ok, pid} ->
-        GenServer.cast(pid, {:post, token, params})
-
-      error ->
-        error
-    end
-  end
-
-  defp join(module, path_info, session, token) do
-    path =
-      path_info
-      |> Enum.map(&["/", &1])
-      |> Enum.join()
-
-    case Registry.lookup(module.registry(), path) do
-      [{pid, _}] -> {:ok, pid}
-      _ -> module.start(path_info, session, token)
-    end
-  end
-
-  defp rejoin(module, path_info) do
-    path =
-      path_info
-      |> Enum.map(&["/", &1])
-      |> Enum.join()
-
-    case Registry.lookup(module.registry(), path) do
-      [{pid, _}] -> {:ok, pid}
-      _ -> {:error, :gone}
-    end
+    registry = args[:registry]
+    GenServer.start_link(__MODULE__, args, name: {:via, Registry, {registry, path}})
   end
 
   @impl true
@@ -452,12 +355,6 @@ defmodule Multiplex.Theater do
 
   @impl true
   def handle_info(:timeout, %__MODULE__{module: module, assigns: assigns, seats: seats} = state) do
-    registry = module.registry()
-
-    registry
-    |> Registry.keys(self())
-    |> Enum.each(&Registry.unregister(registry, &1))
-
     Enum.each(seats, fn {_token, seat} -> Seat.terminate(seat) end)
 
     case module.cleanup(assigns) do

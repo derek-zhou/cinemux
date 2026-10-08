@@ -87,7 +87,7 @@ defmodule Multiplex.Controller do
 
   def handle_load({:redirect, url}, conn) do
     conn
-    |> Plugs.update_session(referer: Plugs.current_path(conn))
+    |> Plugs.update_session(referer: current_path(conn))
     |> put_resp_header("location", url)
     |> send_resp(:found, "")
   end
@@ -111,4 +111,8 @@ defmodule Multiplex.Controller do
     |> put_resp_header("content-type", "text/plain")
     |> send_resp(:internal_server_error, "")
   end
+
+  defp current_path(%Plug.Conn{request_path: path, query_string: nil}), do: path
+  defp current_path(%Plug.Conn{request_path: path, query_string: ""}), do: path
+  defp current_path(%Plug.Conn{request_path: path, query_string: query}), do: "#{path}?#{query}"
 end
