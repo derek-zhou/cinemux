@@ -20,7 +20,11 @@ defmodule Multiplex.Plugs do
   """
   def theater_dispatch(
         %Plug.Conn{
-          private: %{theater_access_type: :load},
+          private: %{
+            theater_session_token: token,
+            theater_access_type: :load,
+            plug_session: session
+          },
           params: params,
           path_info: path_info
         } = conn,
@@ -29,12 +33,17 @@ defmodule Multiplex.Plugs do
     registry = Keyword.get(opts, :registry)
     path = path_info |> Enum.map(&["/", &1]) |> Enum.join()
     params = add_referer(conn, params)
-    conn = %{conn | params: add_referer(conn, params)}
 
     # load is defered to later stage of the plug pipeline
     case Registry.lookup(registry, path) do
-      [{pid, _}] -> put_private(conn, :theater_pid, pid)
-      _ -> conn
+      [{pid, module}] ->
+        pid
+        |> Theater.perform_load(module, token, session, params)
+        |> Controller.handle_load(conn)
+        |> halt()
+
+      _ ->
+        %{conn | params: params}
     end
   end
 

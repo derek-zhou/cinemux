@@ -149,24 +149,6 @@ defmodule Multiplex.Theater do
               private: %{
                 theater_session_token: token,
                 theater_access_type: :load,
-                plug_session: session,
-                theater_pid: pid
-              },
-              params: params
-            } = conn,
-            _arg
-          ) do
-        __MODULE__
-        |> Theater.reuse_load(pid, token, session, params)
-        |> Multiplex.Controller.handle_load(conn)
-      end
-
-      @impl Plug
-      def call(
-            %Plug.Conn{
-              private: %{
-                theater_session_token: token,
-                theater_access_type: :load,
                 plug_session: session
               },
               path_info: path_info,
@@ -219,6 +201,22 @@ defmodule Multiplex.Theater do
   def default_timeout(), do: 1_200_000
 
   @doc """
+  do the load on this theater
+  """
+  def perform_load(pid, module, token, session, params) do
+    case Scene.recursive_load(module.previous(), nil, token, session, params) do
+      {:ok, ast} ->
+        case load(pid, token, session, params) do
+          {:ok, map} -> {:ok, Html.patch_ast(ast, map)}
+          ret -> ret
+        end
+
+      ret ->
+        ret
+    end
+  end
+
+  @doc """
   do the update for this theater
   """
   def perform_update(pid, token, version) do
@@ -267,22 +265,6 @@ defmodule Multiplex.Theater do
     end
   end
 
-  @doc """
-  reuse the existinf pid load the theater, including all layers of scenes underneath
-  """
-  def reuse_load(module, pid, token, session, params) do
-    case Scene.recursive_load(module.previous(), nil, token, session, params) do
-      {:ok, ast} ->
-        case load(pid, token, session, params) do
-          {:ok, map} -> {:ok, Html.patch_ast(ast, map)}
-          ret -> ret
-        end
-
-      ret ->
-        ret
-    end
-  end
-
   defp load(pid, token, session, params) do
     try do
       GenServer.call(pid, {:load, token, session, params, Gettext.get_locale()})
@@ -318,7 +300,8 @@ defmodule Multiplex.Theater do
   def start_link(args) do
     path = args[:path]
     registry = args[:registry]
-    GenServer.start_link(__MODULE__, args, name: {:via, Registry, {registry, path}})
+    module = args[:module]
+    GenServer.start_link(__MODULE__, args, name: {:via, Registry, {registry, path, module}})
   end
 
   @impl true
