@@ -232,6 +232,9 @@ defmodule Multiplex.Theater do
       def call(conn, _arg), do: Multiplex.Controller.handle_load({:error, :bad_request}, conn)
 
       @impl Theater
+      def previous(), do: nil
+
+      @impl Theater
       def cleanup(_assigns), do: :terminate
 
       @impl Theater
@@ -258,6 +261,15 @@ defmodule Multiplex.Theater do
       @impl Theater
       def pre_render(_flashes, _assigns), do: :ok
 
+      @impl Theater
+      def render(_assigns), do: raise("render of the dummy theater should not be invoked")
+
+      @impl Theater
+      def init_assigns(_arg), do: raise("the dummy theater shpuld not be initialized")
+
+      @impl Theater
+      def timeout(_assigns), do: Theater.default_timeout()
+
       defoverridable Theater
 
       def recursive_load(arg, path_info, token, session, params) do
@@ -265,6 +277,8 @@ defmodule Multiplex.Theater do
       end
     end
   end
+
+  def default_timeout(), do: 1_200_000
 
   @doc """
   recursively load all layers of this theater
