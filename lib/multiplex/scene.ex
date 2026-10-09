@@ -60,7 +60,7 @@ defmodule Multiplex.Scene do
             arg
           ) do
         __MODULE__
-        |> Scene.recursive_load(arg, token, session, params)
+        |> Scene.fresh_load(arg, token, session, params)
         |> Multiplex.Controller.handle_load(conn)
       end
 
@@ -100,25 +100,24 @@ defmodule Multiplex.Scene do
   end
 
   @doc """
-  return the previous layer of this scene
+  load the scene, including all layers of scenes underneath
   """
-  def recursive_load(module, arg, token, session, params) do
-    case module.previous() do
-      nil ->
-        load(module, arg, token, session, params)
-
-      prev ->
-        case recursive_load(prev, arg, token, session, params) do
-          {:ok, ast} ->
-            case load(module, arg, token, session, params) do
-              {:ok, map} -> {:ok, Html.patch_ast(ast, map)}
-              ret -> ret
-            end
-
-          ret ->
-            ret
-        end
+  def fresh_load(module, arg, token, session, params) do
+    with {:ok, ast} <- recursive_load(module.previous(), token, session, params),
+         {:ok, map} <- load(module, arg, token, session, params) do
+      {:ok, Html.patch_ast(ast, map)}
+    else
+      ret -> ret
     end
+  end
+
+  @doc """
+  load the scene as the base, including all layers of scenes underneath
+  """
+  def recursive_load(nil, _token, _session, _params), do: {:ok, nil}
+
+  def recursive_load(module, token, session, params) do
+    fresh_load(module, nil, token, session, params)
   end
 
   defp load(module, arg, token, session, params) do
