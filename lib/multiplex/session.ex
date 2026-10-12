@@ -20,7 +20,9 @@ defmodule Multiplex.Session do
   @callback update(token :: binary, keywords :: Keyword.t()) :: :ok
 
   @doc ~S"""
-  fetch all the key/value pair associated with the token, return a keyword list of {key, value}
+  fetch all the key/value pair associated with the token,
+  return a keyword list of {key, value}, or {new_token, keyword} where new token should replace
+  the passed in token
   """
-  @callback fetch(token :: binary) :: Keyword.t()
+  @callback fetch(token :: binary) :: Keyword.t() | {new_token :: binary, Keyword.t()}
 end

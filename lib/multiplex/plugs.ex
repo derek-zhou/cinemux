@@ -134,20 +134,30 @@ defmodule Multiplex.Plugs do
     storage_module = Keyword.get(opts, :session_storage)
     session_cookie_key = storage_module.session_cookie_key()
 
+    conn =
+      conn
+      |> put_private(:plug_session_fetch, :done)
+      |> put_private(:plug_session_storage, storage_module)
+
     case Map.fetch(conn.cookies, session_cookie_key) do
       {:ok, session_key} ->
         case Base.decode64(session_key) do
           {:ok, token} ->
-            conn
-            |> put_private(:plug_session_fetch, :done)
-            |> put_private(:plug_session_storage, storage_module)
-            |> put_private(:theater_session_token, token)
-            |> put_private(:plug_session, Map.new(storage_module.fetch(token)))
+            case storage_module.fetch(token) do
+              {new_token, session} ->
+                conn
+                |> put_private(:theater_session_token, new_token)
+                |> put_private(:plug_session, Map.new(session))
+                |> register_before_send(&set_session_cookie/1)
+
+              session ->
+                conn
+                |> put_private(:theater_session_token, token)
+                |> put_private(:plug_session, Map.new(session))
+            end
 
           _ ->
             conn
-            |> put_private(:plug_session_fetch, :done)
-            |> put_private(:plug_session_storage, storage_module)
             |> put_private(:theater_session_token, storage_module.new_token())
             |> put_private(:plug_session, %{})
             |> register_before_send(&set_session_cookie/1)
@@ -155,8 +165,6 @@ defmodule Multiplex.Plugs do
 
       _ ->
         conn
-        |> put_private(:plug_session_fetch, :done)
-        |> put_private(:plug_session_storage, storage_module)
         |> put_private(:theater_session_token, storage_module.new_token())
         |> put_private(:plug_session, %{})
         |> register_before_send(&set_session_cookie/1)
