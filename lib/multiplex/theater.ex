@@ -3,9 +3,6 @@ defmodule Multiplex.Theater do
   I am a Genserver that keep track of state and render into HTML
   """
 
-  # make polling timeout somewhat smaller than running timeout to keep theater running
-  @polling_timeout 540_000
-
   alias Multiplex.{Seat, Theater, Html, Scene}
 
   require Logger
@@ -212,12 +209,20 @@ defmodule Multiplex.Theater do
     end
   end
 
+  defp polling_timeout() do
+    case Application.fetch_env(:multiplex, :polling_timeout) do
+      {:ok, v} -> v
+      # slighly less than 1 minute, popular reverse proxy will timeoout at 1 minute
+      _ -> 55_000
+    end
+  end
+
   @doc """
   do the update for this theater
   """
   def perform_update(pid, token, version) do
     try do
-      GenServer.call(pid, {:dispatch, token, version}, @polling_timeout)
+      GenServer.call(pid, {:dispatch, token, version}, polling_timeout())
     catch
       :exit, {:timeout, _} -> {:error, :no_content}
       :exit, {:noproc, _} -> {:error, :gone}
