@@ -575,8 +575,14 @@ async function poll(source) {
 	    } else if (response.status == 204) {
 		// no content could contain redirect
 		let loc = response.headers.get("x-redirect-location");
-		if (loc)
+		if (loc) {
+		    // after this everything is reset so I don't need to clean up
 		    location = loc;
+		} else {
+		    // read the text even where there is none fo safety
+		    let text = await response.text();
+		    promise = fetch(poll_request(source));
+		}
 	    } else if (response.status == 410) {
 		// 410: gone means that the theater is closed, keep pretending in_progress
 		console.info("Theater is gone");
