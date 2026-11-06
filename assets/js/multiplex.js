@@ -100,18 +100,14 @@ function meta_get(head, name) {
 }
 
 function force_repaint() {
-    set_title(dom_fragments.get("_title"));
+    let title = dom_fragments.get("_title");
     let fragment = dom_fragments.get("_");
-    let junk;
-    repaint_dirty = false;
-    while (junk = document.body.firstChild)
-	junk.remove();
-    document.body.appendChild(fragment.cloneNode(true));
-}
-
-function set_title(title) {
+    const new_body = document.createElement("body");
+    new_body.appendChild(fragment.cloneNode(true));
+    document.body = new_body;
     if (title)
 	document.title = title;
+    repaint_dirty = false;
 }
 
 function repaint() {
