@@ -31,14 +31,18 @@ defmodule Multiplex.Theater do
         }
 
   @doc """
-  start the specific theater with a path_info (list of path segments) and a session.
-  user module may refuse to start based on the session
+  start the specific theater with a path_info (list of path segments).
   return {:ok, pid} or {:error, reason}
   the theater callback module should have some way to lookup augument itself, such via db
   If it cannot, return {:error reason}
   """
-  @callback start(path_info :: list, session :: map, token :: binary) ::
-              {:ok, pid} | {:error, term}
+  @callback start(path_info :: list) :: {:ok, pid} | {:error, term}
+
+  @doc """
+  do pre-flight check to see if this user session can start theater of this kind
+  return :ok or {:error, reason}
+  """
+  @callback pre_flight(session :: map, token :: binary) :: :ok | {:error, term}
 
   @doc """
   boot the specific theater, return {:ok, path} to find the theater or an error
@@ -180,7 +184,10 @@ defmodule Multiplex.Theater do
       def boot(_arg), do: {:error, :bad_request}
 
       @impl Theater
-      def start(_path_info, _session, _token), do: {:error, :not_found}
+      def pre_flight(_session, _token), do: :ok
+
+      @impl Theater
+      def start(_path_info), do: {:error, :not_found}
 
       @impl Theater
       def init_flashes(_assigns, _params, _session, _token), do: {:ok, nil}
@@ -249,7 +256,8 @@ defmodule Multiplex.Theater do
   """
   def fresh_load(module, path_info, token, session, params) do
     with {:ok, ast} <- Scene.recursive_load(module.previous(), token, session, params),
-         {:ok, pid} <- module.start(path_info, session, token),
+         :ok <- module.pre_flight(session, token),
+         {:ok, pid} <- module.start(path_info),
          {:ok, map} <- load(pid, token, session, params) do
       {:ok, Html.patch_ast(ast, map)}
     else

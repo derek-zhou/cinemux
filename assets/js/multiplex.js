@@ -1,6 +1,7 @@
 // the map that hold all the fragments of the html
 var dom_fragments = new Map();
 var dom_fragment_alias = new Map();
+var scroll_positions = new Map();
 var repaint_dirty = false;
 var user_input_dirty_count = 0;
 var should_extract_template = true;
@@ -117,8 +118,19 @@ function repaint() {
 
 function perform_actions(e) {
     e.preventDefault();
+    const target = e.currentTarget;
     let stash = new Map();
-    for (const current of e.currentTarget.children) {
+
+    // prestash input values
+    switch(target.tagName) {
+    case "INPUT":
+    case "TEXTAREA":
+	stash.set("name", target.getAttribute("name"));
+	stash.set("value", target.getAttribute("value"));
+	break;
+    }
+
+    for (const current of target.children) {
 	if (current instanceof CustomAction) {
 	    stash = current.perform(stash);
 	}
@@ -169,6 +181,7 @@ class SpliceDiv extends HTMLElement {
 
     connectedCallback() {
 	let target = this.getAttribute("target");
+	this.addEventListener("scroll", this);
 	let id = this.getAttribute("id");
 	if (should_extract_template) {
 	    let frag = extract_template(this);
@@ -187,9 +200,24 @@ class SpliceDiv extends HTMLElement {
 	    }
 	    if (fragment) {
 		this.appendChild(fragment.cloneNode(true));
+		if (scroll_positions.has(target))
+		    this.scrollTop = scroll_positions.get(target);
 	    }
 	}
 	maybe_highlight(this, target) || maybe_highlight_child(this);
+    }
+
+    handleEvent(e) {
+	let target = this.getAttribute("target");
+
+	switch (e.type) {
+	case "scroll":
+	    // save the scroll top for future use
+	    let top = this.scrollTop;
+	    if (top != 0)
+		scroll_positions.set(target, top);
+	    break;
+	}
     }
 }
 
@@ -377,6 +405,9 @@ class CustomAction extends HTMLElement {
 	switch(parent.tagName) {
 	case "FORM":
 	    parent.addEventListener("submit", perform_actions);
+	    break;
+	case "CUSTOM-INPUT":
+	    parent.addEventListener("blur", perform_actions);
 	    break;
 	default:
 	    parent.addEventListener("click", perform_actions);
