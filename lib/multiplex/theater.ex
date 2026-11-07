@@ -21,6 +21,9 @@ defmodule Multiplex.Theater do
             # we need to keep a few past versions because user may drop and reconnect
             seats: %{}
 
+  @default_timeout 1_200_000
+  @idle_timeout 10_000
+
   @type t :: %Theater{
           module: module,
           path: String.t(),
@@ -77,11 +80,6 @@ defmodule Multiplex.Theater do
   return new_assigns
   """
   @callback handle_exit(from :: pid, reason :: term, assigns :: term) :: term
-
-  @doc """
-  Return the timeout delay in milliseconds
-  """
-  @callback timeout(assigns :: term) :: integer
 
   @doc """
   Invoked to handle messages from other Elixir processes.
@@ -195,14 +193,9 @@ defmodule Multiplex.Theater do
       @impl Theater
       def pre_render(_flashes, _assigns), do: :ok
 
-      @impl Theater
-      def timeout(_assigns), do: Theater.default_timeout()
-
       defoverridable Theater
     end
   end
-
-  def default_timeout(), do: 1_200_000
 
   @doc """
   do the load on this theater
@@ -214,6 +207,10 @@ defmodule Multiplex.Theater do
     else
       ret -> ret
     end
+  end
+
+  defp timeout(seats) do
+    if Enum.empty?(seats), do: @idle_timeout, else: @default_timeout
   end
 
   defp polling_timeout() do
@@ -316,7 +313,7 @@ defmodule Multiplex.Theater do
         {:error, reason}
 
       {:ok, assigns} ->
-        {:ok, %__MODULE__{module: module, path: path, assigns: assigns}, module.timeout(assigns)}
+        {:ok, %__MODULE__{module: module, path: path, assigns: assigns}, @idle_timeout}
 
       {:continue, assigns} ->
         {:ok, %__MODULE__{module: module, path: path, assigns: assigns}, {:continue, nil}}
@@ -325,7 +322,7 @@ defmodule Multiplex.Theater do
 
   @impl true
   def handle_continue(_, %__MODULE__{module: module, assigns: assigns} = state) do
-    {:noreply, %{state | assigns: module.handle_continue(assigns)}, module.timeout(assigns)}
+    {:noreply, %{state | assigns: module.handle_continue(assigns)}, @idle_timeout}
   end
 
   @impl true
@@ -358,23 +355,17 @@ defmodule Multiplex.Theater do
       |> Enum.map(fn {token, seat} -> {token, Seat.exit(seat, from)} end)
       |> Map.new()
 
-    {:noreply, %{state | seats: seats}, module.timeout(state.assigns)}
+    {:noreply, %{state | seats: seats}, timeout(seats)}
   end
 
   @impl true
-  def handle_info(msg, %__MODULE__{assigns: assigns, module: module} = state) do
+  def handle_info(msg, %__MODULE__{assigns: assigns, module: module, seats: seats} = state) do
     state = assign(state, module.handle_info(msg, assigns))
-    {:noreply, state, module.timeout(state.assigns)}
+    {:noreply, state, timeout(seats)}
   end
 
   @impl true
-  def handle_call(
-        {:dispatch, token, user_version},
-        from,
-        %__MODULE__{module: module, assigns: assigns, seats: seats} = state
-      ) do
-    timeout = module.timeout(assigns)
-
+  def handle_call({:dispatch, token, user_version}, from, %__MODULE__{seats: seats} = state) do
     case Map.fetch(seats, token) do
       {:ok, seat} ->
         if user_version do
@@ -382,18 +373,20 @@ defmodule Multiplex.Theater do
 
           case Seat.valid_from(seat, state.version) do
             nil ->
-              {:noreply, %{state | seats: update_map(seats, token, seat)}, timeout}
+              seats = update_map(seats, token, seat)
+              {:noreply, %{state | seats: seats}, timeout(seats)}
 
             _ ->
               {seat, ret} = Seat.diff_and_update_seat(seat, state)
-              {:reply, ret, %{state | seats: update_map(seats, token, seat)}, timeout}
+              seats = update_map(seats, token, seat)
+              {:reply, ret, %{state | seats: seats}, timeout(seats)}
           end
         else
-          {:reply, :ok, state, timeout}
+          {:reply, :ok, state, timeout(seats)}
         end
 
       :error ->
-        {:reply, {:error, :gone}, state, timeout}
+        {:reply, {:error, :gone}, state, timeout(seats)}
     end
   end
 
@@ -403,17 +396,17 @@ defmodule Multiplex.Theater do
         _from,
         %__MODULE__{module: module, assigns: assigns, seats: seats} = state
       ) do
-    timeout = module.timeout(assigns)
     seats |> Map.get(token) |> Seat.terminate()
 
     case module.init_flashes(assigns, params, session, token) do
       {:ok, flashes} ->
         seat = Seat.init(flashes, locale)
         {seat, ret} = Seat.load_and_update_seat(seat, state)
-        {:reply, ret, %{state | seats: update_map(seats, token, seat)}, timeout}
+        seats = update_map(seats, token, seat)
+        {:reply, ret, %{state | seats: seats}, timeout(seats)}
 
       error ->
-        {:reply, error, state, timeout}
+        {:reply, error, state, timeout(seats)}
     end
   end
 
@@ -425,14 +418,14 @@ defmodule Multiplex.Theater do
     case Map.fetch(seats, token) do
       {:ok, %Seat{flashes: flashes} = seat} ->
         {flashes, assigns} = module.handle_post(params, flashes, assigns, token)
-        seat = Seat.flash(seat, flashes)
         state = assign(state, assigns)
-        timeout = module.timeout(assigns)
-        {:noreply, %{state | seats: update_map(seats, token, seat)}, timeout}
+        seat = Seat.flash(seat, flashes)
+        seats = update_map(seats, token, seat)
+        {:noreply, %{state | seats: seats}, timeout(seats)}
 
       :error ->
         Logger.error("Missing seat in theater #{inspect(module)}")
-        {:noreply, state, module.timeout(assigns)}
+        {:noreply, state, timeout(seats)}
     end
   end
 
@@ -444,21 +437,21 @@ defmodule Multiplex.Theater do
     case Map.fetch(seats, token) do
       {:ok, %Seat{flashes: flashes} = seat} ->
         {flashes, assigns} = module.handle_upload(data, attrs, flashes, assigns, token)
-        seat = Seat.flash(seat, flashes)
         state = assign(state, assigns)
-        timeout = module.timeout(assigns)
-        {:noreply, %{state | seats: update_map(seats, token, seat)}, timeout}
+        seat = Seat.flash(seat, flashes)
+        seats = update_map(seats, token, seat)
+        {:noreply, %{state | seats: seats}, timeout(seats)}
 
       :error ->
         Logger.error("Missing seat in theater #{inspect(module)}")
-        {:noreply, state, module.timeout(assigns)}
+        {:noreply, state, timeout(seats)}
     end
   end
 
   @impl true
-  def handle_cast(:show, %__MODULE__{assigns: assigns, module: module} = state) do
-    state = state |> show_one() |> reshow()
-    {:noreply, state, module.timeout(assigns)}
+  def handle_cast(:show, state) do
+    %__MODULE__{seats: seats} = state = state |> show_one() |> reshow()
+    {:noreply, state, timeout(seats)}
   end
 
   @doc """
