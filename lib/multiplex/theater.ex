@@ -396,17 +396,25 @@ defmodule Multiplex.Theater do
         _from,
         %__MODULE__{module: module, assigns: assigns, seats: seats} = state
       ) do
-    seats |> Map.get(token) |> Seat.terminate()
+    case Map.fetch(seats, token) do
+      :error ->
+        case module.init_flashes(assigns, params, session, token) do
+          {:ok, flashes} ->
+            seat = Seat.init(flashes, locale)
+            {seat, ret} = Seat.load_and_update_seat(seat, state)
+            seats = update_map(seats, token, seat)
+            {:reply, ret, %{state | seats: seats}, timeout(seats)}
 
-    case module.init_flashes(assigns, params, session, token) do
-      {:ok, flashes} ->
+          error ->
+            {:reply, error, state, timeout(seats)}
+        end
+
+      {:ok, %Seat{flashes: flashes} = seat} ->
+        Seat.terminate(seat)
         seat = Seat.init(flashes, locale)
         {seat, ret} = Seat.load_and_update_seat(seat, state)
         seats = update_map(seats, token, seat)
         {:reply, ret, %{state | seats: seats}, timeout(seats)}
-
-      error ->
-        {:reply, error, state, timeout(seats)}
     end
   end
 

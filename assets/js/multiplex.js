@@ -180,8 +180,8 @@ class SpliceDiv extends HTMLElement {
     }
 
     connectedCallback() {
-	let target = this.getAttribute("target");
 	this.addEventListener("scroll", this);
+	let target = this.getAttribute("target");
 	let id = this.getAttribute("id");
 	if (should_extract_template) {
 	    let frag = extract_template(this);
@@ -227,6 +227,7 @@ class ShadowDiv extends HTMLElement {
     }
 
     connectedCallback() {
+	this.addEventListener("scroll", this);
 	let target = this.getAttribute("target");
 	let id = this.getAttribute("id");
 	let shadowRoot = this.shadowRoot;
@@ -265,6 +266,19 @@ class ShadowDiv extends HTMLElement {
 	    }
 	}
 	maybe_highlight(this, target) || maybe_highlight_child(shadowRoot);
+    }
+
+    handleEvent(e) {
+	let target = this.getAttribute("target");
+
+	switch (e.type) {
+	case "scroll":
+	    // save the scroll top for future use
+	    let top = this.scrollTop;
+	    if (top != 0)
+		scroll_positions.set(target, top);
+	    break;
+	}
     }
 }
 
