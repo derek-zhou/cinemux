@@ -155,6 +155,16 @@ defmodule Multiplex.Html do
     {:head, patch_ast(content, map), attrs}
   end
 
+  def patch_ast({:body, _content}, %{"_" => content} = map) do
+    # body is replaced
+    {:body, patch_ast(content, map)}
+  end
+
+  def patch_ast({:body, _content, attrs}, %{"_" => content} = map) do
+    # body is replaced
+    {:body, patch_ast(content, map), attrs}
+  end
+
   def patch_ast({:title, _title}, %{"_title" => title}) do
     # patch can replace the title
     {:title, title}

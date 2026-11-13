@@ -503,7 +503,7 @@ async function cb_request(prev, request, elem) {
 	let template = document.createElement("template");
 	template.innerHTML = text;
 	add_content(template.content);
-	// will destroy body, se we don't care aabout progress bar and disable element
+	// will destroy body, se we don't care about progress bar and disable element
 	repaint();
 	return;
     } else if (response.status == 204) {
