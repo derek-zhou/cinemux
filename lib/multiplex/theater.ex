@@ -114,10 +114,13 @@ defmodule Multiplex.Theater do
               {new_flashes :: term, new_assigns :: term}
 
   @doc """
-  Invoked to generate a blank flash storage from the theater assigns and the user session
-  callback module can block unwanted user from entering
+  Invoked to generate an initial flash storage from the theater assigns and the user session
+  callback module can block unwanted user from entering, The passed in flashes will be nil
+  for cold start and the existing flashes for a returning client, to pick up changes from
+  params and session
   """
   @callback init_flashes(
+              flashes :: term,
               assigns :: term,
               params :: map,
               session :: map,
@@ -188,7 +191,7 @@ defmodule Multiplex.Theater do
       def start(_path_info), do: {:error, :not_found}
 
       @impl Theater
-      def init_flashes(_assigns, _params, _session, _token), do: {:ok, nil}
+      def init_flashes(_flashes, _assigns, _params, _session, _token), do: {:ok, nil}
 
       @impl Theater
       def pre_render(_flashes, _assigns), do: :ok
@@ -396,25 +399,19 @@ defmodule Multiplex.Theater do
         _from,
         %__MODULE__{module: module, assigns: assigns, seats: seats} = state
       ) do
-    case Map.fetch(seats, token) do
-      :error ->
-        case module.init_flashes(assigns, params, session, token) do
-          {:ok, flashes} ->
-            seat = Seat.init(flashes, locale)
-            {seat, ret} = Seat.load_and_update_seat(seat, state)
-            seats = update_map(seats, token, seat)
-            {:reply, ret, %{state | seats: seats}, timeout(seats)}
+    seat = Map.get(seats, token)
+    Seat.terminate(seat)
+    flashes = seat && seat.flashes
 
-          error ->
-            {:reply, error, state, timeout(seats)}
-        end
-
-      {:ok, %Seat{flashes: flashes} = seat} ->
-        Seat.terminate(seat)
+    case module.init_flashes(flashes, assigns, params, session, token) do
+      {:ok, flashes} ->
         seat = Seat.init(flashes, locale)
         {seat, ret} = Seat.load_and_update_seat(seat, state)
         seats = update_map(seats, token, seat)
         {:reply, ret, %{state | seats: seats}, timeout(seats)}
+
+      error ->
+        {:reply, error, state, timeout(seats)}
     end
   end
 
