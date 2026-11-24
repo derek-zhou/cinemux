@@ -37,6 +37,8 @@ defmodule Multiplex.Scene do
   """
   @callback previous() :: atom
 
+  @optional_callbacks previous: 0
+
   defmacro __using__(_) do
     quote do
       alias Multiplex.Scene
@@ -85,9 +87,6 @@ defmodule Multiplex.Scene do
       def call(conn, _arg), do: Multiplex.Controller.handle_load({:error, :bad_request}, conn)
 
       @impl Scene
-      def previous(), do: nil
-
-      @impl Scene
       def handle_load(_arg, _params, _token, _session), do: {:ok, nil}
 
       @impl Scene
@@ -103,21 +102,16 @@ defmodule Multiplex.Scene do
   load the scene, including all layers of scenes underneath
   """
   def fresh_load(module, arg, token, session, params) do
-    with {:ok, ast} <- recursive_load(module.previous(), token, session, params),
-         {:ok, top} <- load(module, arg, token, session, params) do
-      {:ok, if(ast, do: Html.patch_ast(ast, top), else: top)}
-    else
-      ret -> ret
+    case load(module, arg, token, session, params) do
+      {:ok, map} when is_map(map) ->
+        case fresh_load(module.previous(), nil, token, session, params) do
+          {:ok, ast} -> {:ok, Html.patch_ast(ast, map)}
+          ret -> ret
+        end
+
+      ret ->
+        ret
     end
-  end
-
-  @doc """
-  load the scene as the base, including all layers of scenes underneath
-  """
-  def recursive_load(nil, _token, _session, _params), do: {:ok, nil}
-
-  def recursive_load(module, token, session, params) do
-    fresh_load(module, nil, token, session, params)
   end
 
   defp load(module, arg, token, session, params) do

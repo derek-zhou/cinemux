@@ -204,7 +204,7 @@ defmodule Multiplex.Theater do
   do the load on this theater
   """
   def perform_load(pid, module, token, session, params) do
-    with {:ok, ast} <- Scene.recursive_load(module.previous(), token, session, params),
+    with {:ok, ast} <- Scene.fresh_load(module.previous(), nil, token, session, params),
          {:ok, map} <- load(pid, token, session, params) do
       {:ok, Html.patch_ast(ast, map)}
     else
@@ -255,11 +255,9 @@ defmodule Multiplex.Theater do
   freshly load the theater, including all layers of scenes underneath
   """
   def fresh_load(module, path_info, token, session, params) do
-    with {:ok, ast} <- Scene.recursive_load(module.previous(), token, session, params),
-         :ok <- module.pre_flight(session, token),
-         {:ok, pid} <- module.start(path_info),
-         {:ok, map} <- load(pid, token, session, params) do
-      {:ok, Html.patch_ast(ast, map)}
+    with :ok <- module.pre_flight(session, token),
+         {:ok, pid} <- module.start(path_info) do
+      perform_load(pid, module, token, session, params)
     else
       ret -> ret
     end
