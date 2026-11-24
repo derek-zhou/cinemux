@@ -104,8 +104,8 @@ defmodule Multiplex.Scene do
   """
   def fresh_load(module, arg, token, session, params) do
     with {:ok, ast} <- recursive_load(module.previous(), token, session, params),
-         {:ok, map} <- load(module, arg, token, session, params) do
-      {:ok, Html.patch_ast(ast, map)}
+         {:ok, top} <- load(module, arg, token, session, params) do
+      {:ok, if(ast, do: Html.patch_ast(ast, top), else: top)}
     else
       ret -> ret
     end
