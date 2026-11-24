@@ -12,6 +12,7 @@ defmodule Multiplex.Html do
   def export(node), do: export_node(node)
 
   defp export_rec([], acc), do: Enum.reverse(acc)
+  defp export_rec([nil | l], acc), do: export_rec(l, acc)
   defp export_rec([h | l], acc), do: export_rec(l, [export(h) | acc])
 
   defp export_node(str) when is_binary(str), do: str
@@ -79,6 +80,8 @@ defmodule Multiplex.Html do
 
   defp to_data_rec([], acc, list), do: {Enum.reverse(acc), list}
 
+  defp to_data_rec([nil | l], acc, list), do: to_data_rec(l, acc, list)
+
   defp to_data_rec([h | l], acc, list) do
     {h_data, list} = to_data(h, list)
     to_data_rec(l, [h_data | acc], list)
@@ -140,6 +143,7 @@ defmodule Multiplex.Html do
   """
   def patch_ast(nil, ast), do: ast
   def patch_ast([], _map), do: []
+  def patch_ast([nil | t], map), do: patch_ast(t, map)
   def patch_ast([h | t], map), do: [patch_ast(h, map) | patch_ast(t, map)]
   def patch_ast(str, _map) when is_binary(str), do: str
 
@@ -258,6 +262,8 @@ defmodule Multiplex.Html do
   @doc ~S"""
   escape the string to be HTML safe
   """
+  def escape(nil), do: ""
+
   def escape(str) when is_binary(str) do
     IO.iodata_to_binary(to_iodata(str, 0, str, []))
   end

@@ -1,6 +1,6 @@
 defmodule Multiplex.CustomContainer do
   def splice(target, content, attrs \\ []) do
-    {:"splice-div", content, [{:target, target} | attrs]}
+    {:"splice-div", List.wrap(content), [{:target, target} | attrs]}
   end
 
   def splice_multi(target, content, id \\ nil, attrs \\ [])
@@ -21,7 +21,7 @@ defmodule Multiplex.CustomContainer do
   end
 
   def shadow(target, styles, content, attrs \\ []) do
-    {:"shadow-div", styles, content, [{:target, target} | attrs]}
+    {:"shadow-div", styles, List.wrap(content), [{:target, target} | attrs]}
   end
 
   def shadow_multi(target, styles, content, nil, attrs) do
