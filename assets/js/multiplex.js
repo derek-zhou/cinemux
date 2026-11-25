@@ -82,6 +82,16 @@ function clone_node(node) {
     return clone;
 }
 
+function find_action_container(elem) {
+    let next = elem.nextElementSibling;
+    if (!next)
+	return null;
+    else if (next.tagName == "CUSTOM-INPUT")
+	return next;
+    else
+	return find_action_container(next);
+}
+
 function find_target_element(elem) {
     let prev = elem.previousElementSibling;
     if (!prev)
@@ -119,18 +129,23 @@ function repaint() {
 function perform_actions(e) {
     e.preventDefault();
     const target = e.currentTarget;
+    let action_container = target;
     let stash = new Map();
 
     // prestash input values
     switch(target.tagName) {
     case "INPUT":
-    case "TEXTAREA":
+	action_container = find_action_container(target);
 	stash.set("name", target.getAttribute("name"));
 	stash.set("value", target.getAttribute("value"));
+    case "TEXTAREA":
+	action_container = find_action_container(target);
+	stash.set("name", target.getAttribute("name"));
+	stash.set("value", target.value);
 	break;
     }
 
-    for (const current of target.children) {
+    for (const current of action_container.children) {
 	if (current instanceof CustomAction) {
 	    stash = current.perform(stash);
 	}
@@ -415,13 +430,15 @@ class CustomAction extends HTMLElement {
 
     connectedCallback() {
 	let parent = this.parentElement;
+	let target;
 
 	switch(parent.tagName) {
 	case "FORM":
 	    parent.addEventListener("submit", perform_actions);
 	    break;
 	case "CUSTOM-INPUT":
-	    parent.addEventListener("blur", perform_actions);
+	    target = find_target_element(parent);
+	    target.addEventListener("blur", perform_actions);
 	    break;
 	default:
 	    parent.addEventListener("click", perform_actions);
@@ -465,7 +482,12 @@ class CustomAction extends HTMLElement {
 		data = new FormData();
 	    }
 	    href = href || location;
-	    stash.forEach((v, k) => data.set(k, v));
+	    stash.forEach((v, k) => {
+		if (v)
+		    data.set(k, v);
+		else
+		    data.set(k, "");
+	    });
 	    post(href, data, this.parentElement);
 	    break;
 	case "reuse":
