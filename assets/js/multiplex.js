@@ -319,6 +319,9 @@ class CustomInput extends HTMLElement {
     connectedCallback() {
 	let target = find_target_element(this);
 	this.initial_value = target.getAttribute("value");
+	// autofocus is not working in repaint without this help
+	if (target.hasAttribute("autofocus"))
+	    target.focus();
 	target.addEventListener("focus", this);
 	target.addEventListener("blur", this);
     }
