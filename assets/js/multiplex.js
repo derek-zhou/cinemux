@@ -131,6 +131,7 @@ function perform_actions(e) {
     const target = e.currentTarget;
     let action_container = target;
     let stash = new Map();
+    let repaint_needed = false;
 
     // prestash input values
     switch(target.tagName) {
@@ -143,6 +144,8 @@ function perform_actions(e) {
 	stash.set("name", target.getAttribute("name"));
 	stash.set("value", target.value);
 	break;
+    default:
+	repaint_needed = true;
     }
 
     for (const current of action_container.children) {
@@ -150,9 +153,10 @@ function perform_actions(e) {
 	    stash = current.perform(stash);
 	}
     }
-    // since this is a user action, presumably user will want to see result and discard inputs
-    user_input_dirty_count = 0;
-    repaint();
+    if (repaint_needed) {
+	user_input_dirty_count = 0;
+	repaint();
+    }
 }
 
 function highlight(elem) {
