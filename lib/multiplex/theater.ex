@@ -117,7 +117,7 @@ defmodule Multiplex.Theater do
   Invoked to generate an initial flash storage from the theater assigns and the user session
   callback module can block unwanted user from entering, The passed in flashes will be nil
   for cold start and the existing flashes for a returning client, to pick up changes from
-  params and session
+  params and session. optionally, it can als update the assigns
   """
   @callback init_flashes(
               flashes :: term,
@@ -126,7 +126,9 @@ defmodule Multiplex.Theater do
               session :: map,
               token :: binary
             ) ::
-              {:ok, term} | {:error, term}
+              {:ok, new_flashes :: term}
+              | {:ok, new_flashes :: term, new_assigns :: term}
+              | {:error, term}
 
   @doc """
   return the previous layer module, must be a scene
@@ -403,6 +405,13 @@ defmodule Multiplex.Theater do
 
     case module.init_flashes(flashes, assigns, params, session, token) do
       {:ok, flashes} ->
+        seat = Seat.init(flashes, locale)
+        {seat, ret} = Seat.load_and_update_seat(seat, state)
+        seats = update_map(seats, token, seat)
+        {:reply, ret, %{state | seats: seats}, timeout(seats)}
+
+      {:ok, flashes, new_assigns} ->
+        state = assign(state, new_assigns)
         seat = Seat.init(flashes, locale)
         {seat, ret} = Seat.load_and_update_seat(seat, state)
         seats = update_map(seats, token, seat)
