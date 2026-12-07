@@ -45,7 +45,7 @@ defmodule Multiplex.Theater do
   do pre-flight check to see if this user session can start theater of this kind
   return :ok or {:error, reason}
   """
-  @callback pre_flight(session :: map, token :: binary) :: :ok | {:error, term}
+  @callback pre_flight(path_info :: list, session :: map, token :: binary) :: :ok | {:error, term}
 
   @doc """
   boot the specific theater, return {:ok, path} to find the theater or an error
@@ -187,7 +187,7 @@ defmodule Multiplex.Theater do
       def boot(_arg), do: {:error, :bad_request}
 
       @impl Theater
-      def pre_flight(_session, _token), do: :ok
+      def pre_flight(_path_info, _session, _token), do: :ok
 
       @impl Theater
       def start(_path_info), do: {:error, :not_found}
@@ -257,7 +257,7 @@ defmodule Multiplex.Theater do
   freshly load the theater, including all layers of scenes underneath
   """
   def fresh_load(module, path_info, token, session, params) do
-    with :ok <- module.pre_flight(session, token),
+    with :ok <- module.pre_flight(path_info, session, token),
          {:ok, pid} <- module.start(path_info) do
       perform_load(pid, module, token, session, params)
     else
