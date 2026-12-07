@@ -630,7 +630,7 @@ async function poll(source) {
     source.in_progress = true;
     promise = fetch(poll_request(source));
 
-    while (true) {
+    while (promise) {
 	try {
 	    let response = await promise;
 	    if (response.status == 200) {
@@ -643,22 +643,28 @@ async function poll(source) {
 		add_content(template.content);
 		repaint();
 	    } else if (response.status == 204) {
-		// no content could contain redirect
+		// 204: no content may contain redirect
 		let loc = response.headers.get("x-redirect-location");
+		// read the text even where there is none fo safety
+		let text = await response.text();
 		if (loc) {
 		    // after this everything is reset so I don't need to clean up
+		    console.info("redirecting to: " + loc);
+		    promise = null;
 		    location = loc;
 		} else {
-		    // read the text even where there is none fo safety
-		    let text = await response.text();
 		    promise = fetch(poll_request(source));
 		}
 	    } else if (response.status == 410) {
 		// 410: gone means that the theater is closed, keep pretending in_progress
+		// read the text even where there is none fo safety
+		let text = await response.text();
 		console.info("Theater is gone");
 		return;
 	    } else if (response.status >= 400) {
 		// in error state er return from the loop but user interaction can re-enter
+		// read the text even where there is none fo safety
+		let text = await response.text();
 		console.error("Fetch failed with status: " + response.status);
 		break;
 	    }
