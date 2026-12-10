@@ -28,6 +28,8 @@ function add_content(content) {
 function initial_paint() {
     let frag = extract_template(document.body);
     dom_fragments.set("_", frag);
+    let title_frag = extract_template(document.title);
+    dom_fragments.set("_title", title_frag);
     // extract is one time only
     should_extract_template = false;
     let link = document.head.querySelector('link[rel="theater"]');
@@ -48,10 +50,15 @@ function extract_template(elem) {
 
 function clone_content(container) {
     let frag = new DocumentFragment();
-    for (const node of container.childNodes) {
-	let clone = clone_node(node);
-	if (clone) {
-	    frag.append(clone);
+    if (typeof container === "string") {
+	// title is a string, not a node
+	frag.append(container);
+    } else {
+	for (const node of container.childNodes) {
+	    let clone = clone_node(node);
+	    if (clone) {
+		frag.append(clone);
+	    }
 	}
     }
     return frag;
@@ -111,7 +118,7 @@ function meta_get(head, name) {
 }
 
 function force_repaint() {
-    let title = dom_fragments.get("_title");
+    let title = dom_fragments.get("_title").textContent;
     let fragment = dom_fragments.get("_");
     const new_body = document.createElement("body");
     new_body.appendChild(fragment.cloneNode(true));
