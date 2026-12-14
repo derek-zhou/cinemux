@@ -1,4 +1,4 @@
-defmodule Multiplex.CustomAction do
+defmodule Cinemux.CustomAction do
   def stash(key, value), do: {:"custom-action", [], type: "stash", key: key, value: value}
 
   def get(href), do: {:"custom-action", [], type: "get", href: href}

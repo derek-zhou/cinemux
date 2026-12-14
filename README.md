@@ -1,25 +1,25 @@
-# Multiplex
+# Cinemux
 
-Multiplex is a web application framework written in Elixir. For anyone stumbles upon here, don't use this, use [Phoenix Liveview](https://www.phoenixframework.org/) instead. I use this because I wrote it, it is 10% the size as Phoenix Liveview, and it does everything I want it to do and no more. Your mileage may vary.
+Cinemux is a web application framework written in Elixir. For anyone stumbles upon here, don't use this, use [Phoenix Liveview](https://www.phoenixframework.org/) instead. I use this because I wrote it, it is 10% the size as Phoenix Liveview, and it does everything I want it to do and no more. Your mileage may vary.
 
-The main design goals of Multiplex is simplicity and robustness wrt. unstable network condition. Multiplex depends on Plug only, and can be used together with Phoenix, replacing or along side Liveview.
+The main design goals of Cinemux is simplicity and robustness wrt. unstable network condition. Cinemux depends on Plug only, and can be used together with Phoenix, replacing or along side Liveview.
 
 ## Installation
 
 If [available in Hex](https://hex.pm/docs/publish), the package can be installed
-by adding `multiplex` to your list of dependencies in `mix.exs`:
+by adding `cinemux` to your list of dependencies in `mix.exs`:
 
 ```elixir
 def deps do
   [
-    {:multiplex, "~> 0.1.0"}
+    {:cinemux, "~> 0.1.0"}
   ]
 end
 ```
 
 Documentation can be generated with [ExDoc](https://github.com/elixir-lang/ex_doc)
 and published on [HexDocs](https://hexdocs.pm). Once published, the docs can
-be found at <https://hexdocs.pm/multiplex>.
+be found at <https://hexdocs.pm/cinemux>.
 
 ## Clustered Single Page Application
 
@@ -29,11 +29,11 @@ A Multiple Page Application (MPA) is an application spanning multiple URLs. To s
 
 In comparision, a Clustered Single Page Application (CSPA) is just multiple SPAs hosted on the same domain, sharing one backend (backend logic, in memory state, database, etc). It does not use the history API; to go from one page to another, one simply follow a link. Bookmarking and back/forward buttons work in the same way as the static web. The dowmside is that when navigation happen, the client state is lost. Therefore, for the sake of user experience, a CSPA must minimize client state and use server side state as much as possible.
 
-Multiplex is designed as a framework to build CSPAs.
+Cinemux is designed as a framework to build CSPAs.
 
 ## Design
 
-A Multiplex application consists of multiple resources, each identified by a URL without the query part. Each resource may support some or all access methods:
+A Cinemux application consists of multiple resources, each identified by a URL without the query part. Each resource may support some or all access methods:
 
 * GET from the browser for the initial loading.
 * GET from the javascript through fetch. It is used to patch the page content after initial load.
@@ -57,7 +57,7 @@ A Theater is a GenServer with a callback module. They are at the heart of all in
 
 ### HTML patching
 
-Multiplex does not support arbituary HTML diffing and patching; only the full content of named DIVs are tracked. There are 2 kinds of named DIVs:
+Cinemux does not support arbituary HTML diffing and patching; only the full content of named DIVs are tracked. There are 2 kinds of named DIVs:
 
 * A Splice DIV is just a DIV with a global unique name.
 * A Shadow DIV is a Splice DIV with a shadow root.

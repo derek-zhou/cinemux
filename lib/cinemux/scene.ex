@@ -1,10 +1,10 @@
-defmodule Multiplex.Scene do
+defmodule Cinemux.Scene do
   @moduledoc """
   I am the behaviour module for stackable scenes, which are state-less pages
   """
 
   require Logger
-  alias Multiplex.Html
+  alias Cinemux.Html
 
   @doc """
   handle a load from the user
@@ -41,7 +41,7 @@ defmodule Multiplex.Scene do
 
   defmacro __using__(_) do
     quote do
-      alias Multiplex.Scene
+      alias Cinemux.Scene
       import Plug.Conn
       @behaviour Plug
       @behaviour Scene
@@ -63,7 +63,7 @@ defmodule Multiplex.Scene do
           ) do
         __MODULE__
         |> Scene.fresh_load(arg, token, session, params)
-        |> Multiplex.Controller.handle_load(conn)
+        |> Cinemux.Controller.handle_load(conn)
       end
 
       @impl Plug
@@ -80,11 +80,11 @@ defmodule Multiplex.Scene do
           ) do
         __MODULE__
         |> Scene.post(token, session, params)
-        |> Multiplex.Controller.handle_update(conn)
+        |> Cinemux.Controller.handle_update(conn)
       end
 
       @impl Plug
-      def call(conn, _arg), do: Multiplex.Controller.handle_load({:error, :bad_request}, conn)
+      def call(conn, _arg), do: Cinemux.Controller.handle_load({:error, :bad_request}, conn)
 
       @impl Scene
       def handle_load(_arg, _params, _token, _session), do: {:ok, nil}

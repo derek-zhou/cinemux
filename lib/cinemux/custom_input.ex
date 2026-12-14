@@ -1,5 +1,5 @@
-defmodule Multiplex.CustomInput do
-  alias Multiplex.Html
+defmodule Cinemux.CustomInput do
+  alias Cinemux.Html
 
   def text(name) do
     [

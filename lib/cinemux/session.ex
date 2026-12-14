@@ -1,4 +1,4 @@
-defmodule Multiplex.Session do
+defmodule Cinemux.Session do
   @moduledoc """
   behaviour module for session managements
   """

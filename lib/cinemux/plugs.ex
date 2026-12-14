@@ -1,9 +1,9 @@
-defmodule Multiplex.Plugs do
+defmodule Cinemux.Plugs do
   @moduledoc """
   collections of plugs to be used in router and elsewhere
   """
   import Plug.Conn
-  alias Multiplex.{Theater, Controller}
+  alias Cinemux.{Theater, Controller}
 
   @unprotected ~w(HEAD GET OPTIONS)
   # current chrome/firefox upper limit

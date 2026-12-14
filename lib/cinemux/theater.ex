@@ -1,9 +1,9 @@
-defmodule Multiplex.Theater do
+defmodule Cinemux.Theater do
   @moduledoc """
   I am a Genserver that keep track of state and render into HTML
   """
 
-  alias Multiplex.{Seat, Theater, Html, Scene}
+  alias Cinemux.{Seat, Theater, Html, Scene}
 
   require Logger
   use GenServer, restart: :transient
@@ -139,7 +139,7 @@ defmodule Multiplex.Theater do
 
   defmacro __using__(_) do
     quote do
-      alias Multiplex.{Theater, Seat}
+      alias Cinemux.{Theater, Seat}
       import Plug.Conn
       @behaviour Plug
       @behaviour Theater
@@ -162,11 +162,11 @@ defmodule Multiplex.Theater do
           ) do
         __MODULE__
         |> Theater.fresh_load(path_info, token, session, params)
-        |> Multiplex.Controller.handle_load(conn)
+        |> Cinemux.Controller.handle_load(conn)
       end
 
       @impl Plug
-      def call(conn, _arg), do: Multiplex.Controller.handle_load({:error, :bad_request}, conn)
+      def call(conn, _arg), do: Cinemux.Controller.handle_load({:error, :bad_request}, conn)
 
       @impl Theater
       def cleanup(_assigns), do: :terminate
@@ -219,7 +219,7 @@ defmodule Multiplex.Theater do
   end
 
   defp polling_timeout() do
-    case Application.fetch_env(:multiplex, :polling_timeout) do
+    case Application.fetch_env(:cinemux, :polling_timeout) do
       {:ok, v} -> v
       # slighly less than 1 minute, popular reverse proxy will timeoout at 1 minute
       _ -> 55_000

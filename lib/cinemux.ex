@@ -1,6 +1,6 @@
-defmodule Multiplex do
+defmodule Cinemux do
   @moduledoc """
-  Documentation for `Multiplex`.
+  Documentation for `Cinemux`.
   """
 
   @doc """
@@ -8,7 +8,7 @@ defmodule Multiplex do
 
   ## Examples
 
-      iex> Multiplex.hello()
+      iex> Cinemux.hello()
       :world
 
   """

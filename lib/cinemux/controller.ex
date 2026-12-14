@@ -1,4 +1,4 @@
-defmodule Multiplex.Controller do
+defmodule Cinemux.Controller do
   @moduledoc """
   I provide utility functions for plug adapter for both Scene and Theater
 
@@ -23,7 +23,7 @@ defmodule Multiplex.Controller do
   """
 
   import Plug.Conn
-  alias Multiplex.{Html, Plugs}
+  alias Cinemux.{Html, Plugs}
 
   require Logger
 

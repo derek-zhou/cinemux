@@ -1,4 +1,4 @@
-defmodule Multiplex.CustomContainer do
+defmodule Cinemux.CustomContainer do
   def splice(target, content, attrs \\ []) do
     {:"splice-div", List.wrap(content), [{:target, target} | attrs]}
   end

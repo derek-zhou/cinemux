@@ -1,4 +1,4 @@
-defmodule Multiplex.Html do
+defmodule Cinemux.Html do
   @moduledoc """
   Provide helper function and macros to write html programatically into a chardata
   """

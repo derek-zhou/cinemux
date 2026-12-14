@@ -1,9 +1,9 @@
-defmodule Multiplex.Seat do
+defmodule Cinemux.Seat do
   @moduledoc """
   I provide functions to manage a seat of a theater
   """
 
-  alias Multiplex.{Html, Theater, Seat}
+  alias Cinemux.{Html, Theater, Seat}
 
   @kept_histories 10
 

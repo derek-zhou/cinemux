@@ -1,11 +1,11 @@
-defmodule Mix.Tasks.Multiplex.Hardlink do
+defmodule Mix.Tasks.Cinemux.Hardlink do
   @moduledoc """
   ensure all necessary hardlinks in priv/static dir are correct
   """
 
   @output_path "priv/static/"
   @assets_path "assets/"
-  @builtin_assets %{"js/multiplex.js" => "../multiplex/assets/js/multiplex.js"}
+  @builtin_assets %{"js/cinemux.js" => "../cinemux/assets/js/cinemux.js"}
 
   require Logger
   use Mix.Task
