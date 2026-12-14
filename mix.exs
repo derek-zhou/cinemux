@@ -4,7 +4,7 @@ defmodule Cinemux.MixProject do
   def project do
     [
       app: :cinemux,
-      version: version(),
+      version: "0.1.1",
       description: description(),
       package: package(),
       source_url: "https://github.com/derek-zhou/cinemux",
@@ -26,24 +26,12 @@ defmodule Cinemux.MixProject do
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_), do: ["lib"]
 
-  defp version do
-    case System.shell("git tag | tail -n1") do
-      {tag, 0} ->
-        case String.trim(tag) do
-          "" -> "0.0.0"
-          trimmed -> trimmed
-        end
-
-      _ ->
-        "0.0.0"
-    end
-  end
-
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
       {:plug, ">= 1.16.0"},
-      {:gettext, ">= 1.0.0"}
+      {:gettext, ">= 1.0.0"},
+      {:ex_doc, ">= 0.0.0", only: :dev, runtime: false}
       # {:dep_from_hexpm, "~> 0.3.0"},
       # {:dep_from_git, git: "https://github.com/elixir-lang/my_dep.git", tag: "0.1.0"}
     ]

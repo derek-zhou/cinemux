@@ -21,7 +21,7 @@ defmodule Cinemux.Scene do
   return
   {:ok, data} to send a html patch
   {:redirect, url} for an redirect
-  {:error, reason}
+  {:error, reason} for an error
   """
   @callback handle_post(params :: map, token :: binary, session :: map) ::
               {:ok, map} | {:redirect, String.t()} | {:error, term}
