@@ -63,6 +63,3 @@ Multiplex does not support arbituary HTML diffing and patching; only the full co
 * A Shadow DIV is a Splice DIV with a shadow root.
 
 During the initial loading, the DOM is assembled server side and broken down client side to a part library for future updates. In incremental update mode, the Scene/Theater send html patches and the client side update the part library and re-assemble the DOM. Initial loading works even when javascript is disabled. There is no hydration step or double rendering as found in other frameworks.
-
-## Goals
-
